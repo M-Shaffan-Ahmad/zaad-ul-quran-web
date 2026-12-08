@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract verified Quran, Digital Khatt Uthmani + IndoPak Tajweed spans,
 Roman Urdu, WBW, Ruku, and Al-Husary (Muallim) audio data from mushaf2_0 assets
-into compact per-Surah JSON files for the Fehm web app.
+into compact per-Surah JSON files for the Zaad ul Quran web app.
 """
 
 from __future__ import annotations

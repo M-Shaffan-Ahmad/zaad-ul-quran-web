@@ -157,7 +157,7 @@ body {
 }
 
 /* Native modal dialog / mobile bottom sheet top-layer styling + animations */
-dialog.fehm-dialog {
+dialog.zuq-dialog {
   background-color: var(--bg-elevated);
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
@@ -172,7 +172,7 @@ dialog.fehm-dialog {
 }
 
 @media (max-width: 639px) {
-  dialog.fehm-dialog {
+  dialog.zuq-dialog {
     margin: auto auto 0 auto;
     width: 100%;
     max-width: 100%;
@@ -181,14 +181,14 @@ dialog.fehm-dialog {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    dialog.fehm-dialog {
+    dialog.zuq-dialog {
       transform: translateY(2.5rem);
     }
   }
 }
 
 @media (min-width: 640px) {
-  dialog.fehm-dialog {
+  dialog.zuq-dialog {
     max-width: min(92vw, 31rem);
     width: 100%;
     border-radius: 1.35rem;
@@ -196,13 +196,13 @@ dialog.fehm-dialog {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    dialog.fehm-dialog {
+    dialog.zuq-dialog {
       transform: scale(0.95) translateY(0.5rem);
     }
   }
 }
 
-dialog.fehm-dialog::backdrop {
+dialog.zuq-dialog::backdrop {
   background-color: rgba(8, 15, 13, 0);
   backdrop-filter: blur(0px);
   transition-property: background-color, backdrop-filter, display, overlay;
@@ -211,7 +211,7 @@ dialog.fehm-dialog::backdrop {
   transition-behavior: allow-discrete;
 }
 
-dialog.fehm-dialog[open]:where(:not([data-closing])) {
+dialog.zuq-dialog[open]:where(:not([data-closing])) {
   opacity: 1;
 
   @starting-style {
@@ -238,7 +238,7 @@ dialog.fehm-dialog[open]:where(:not([data-closing])) {
 }
 
 @media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
-  dialog.fehm-dialog[open]:where(:not([data-closing])) {
+  dialog.zuq-dialog[open]:where(:not([data-closing])) {
     @starting-style {
       transform: scale(0.95) translateY(0.5rem);
     }
@@ -246,8 +246,8 @@ dialog.fehm-dialog[open]:where(:not([data-closing])) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  dialog.fehm-dialog,
-  dialog.fehm-dialog::backdrop {
+  dialog.zuq-dialog,
+  dialog.zuq-dialog::backdrop {
     transition-duration: 0.1s;
   }
 }

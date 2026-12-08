@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ProgressState, SavedWordItem } from '../types/quran';
 
-const STORAGE_KEY = 'fehm_progress_v1';
+const STORAGE_KEY = 'zuq_progress_v1';
+const LEGACY_STORAGE_KEY = 'fehm_progress_v1';
 
 const DEFAULT_PROGRESS: ProgressState = {
   completedPortions: {},
@@ -43,7 +44,7 @@ function bumpStreak(prev: ProgressState): Pick<ProgressState, 'streakDays' | 'la
 
 function loadProgress(): ProgressState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return DEFAULT_PROGRESS;
     const parsed = JSON.parse(raw) as Partial<ProgressState>;
     return {

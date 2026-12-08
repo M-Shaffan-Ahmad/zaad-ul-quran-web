@@ -81,7 +81,7 @@ export function SettingsDialog({
       open={open}
       onClose={onClose}
       title="Reading & Display Settings"
-      subtitle="Customize your Fehm reading experience"
+      subtitle="Customize your Zaad ul Quran reading experience"
     >
       <div className="space-y-5">
         <div>

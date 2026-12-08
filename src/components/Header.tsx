@@ -48,14 +48,14 @@ export function Header({
         ) : (
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-emerald)] text-sm font-extrabold text-[var(--accent-emerald-fg)] shadow-sm">
-              ف
+              ز
             </div>
             <div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-base font-extrabold tracking-tight text-[var(--text-primary)]">
-                  Fehm
+                  Zaad ul Quran
                 </span>
-                <span className="font-quran text-sm text-[var(--accent-emerald)]">فہم</span>
+                <span className="font-quran text-sm text-[var(--accent-emerald)]">زاد القرآن</span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 Understand Quran · Roman Urdu

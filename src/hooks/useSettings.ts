@@ -9,7 +9,8 @@ import type {
   ThemeMode,
 } from '../types/quran';
 
-const SETTINGS_KEY = 'fehm_settings_v1';
+const SETTINGS_KEY = 'zuq_settings_v1';
+const LEGACY_SETTINGS_KEY = 'fehm_settings_v1';
 const COLOR_SCHEME_KEY = 'color-scheme';
 
 const DEFAULT_SETTINGS: SettingsState = {
@@ -55,7 +56,7 @@ function applyThemeMeta(theme: ThemeMode): void {
 function loadSettings(): SettingsState {
   const theme = readStoredTheme();
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    const raw = localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, theme };
     const parsed = JSON.parse(raw) as Partial<SettingsState>;
     return {

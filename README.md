@@ -1,4 +1,4 @@
-# Fehm (فہم) — Zaad ul Quran Web
+# Zaad ul Quran (زاد القرآن)
 
 A mobile-first Quran reading, understanding, and silent Tajweed learning web app built for **BuildGood (Ramadan)** so Gen Z South Asian Muslims can **read, understand, and practice Tajweed** effortlessly.
 

@@ -142,7 +142,7 @@ export function ModalDialog({
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby={hideDefaultHeader ? undefined : titleId}
       aria-label={hideDefaultHeader ? ariaLabel || title : undefined}
-      className="fehm-dialog"
+      className="zuq-dialog"
     >
       {/* Mobile sheet grab handle */}
       <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
