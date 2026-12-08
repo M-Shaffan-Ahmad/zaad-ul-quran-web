@@ -349,49 +349,82 @@ export function ReadModeView({
               </div>
 
               {/* Arabic Text (Tap any word to inspect WBW + Tajweed + Audio) */}
-              <div
-                dir="rtl"
-                className={`${quranFontClass} flex flex-wrap items-baseline gap-x-2 gap-y-2 py-2 ${
-                  settings.showTajweedColors ? 'tajweed-active' : ''
-                } ${FONT_SIZE_CLASS[settings.fontScale]}`}
-              >
-                {ayah.w.map((word) => {
-                  const wordKey = `${surah.id}:${ayah.n}:${word.i}`;
-                  const isHighlighted = activeWordKey === wordKey;
+              {(() => {
+                const isSpotlightAyah =
+                  settings.spotlightReveal && isPlayingThisAyah;
+                const activeReadWordIndex =
+                  isPlayingThisAyah &&
+                  activeWordKey?.startsWith(`${surah.id}:${ayah.n}:`)
+                    ? Number(activeWordKey.split(':')[2]) || 0
+                    : 0;
 
-                  return (
-                    <button
-                      key={word.i}
-                      type="button"
-                      onClick={() => onInspectWord(word, ayah.n)}
-                      className={`group inline-flex flex-col items-center rounded-xl px-1.5 py-0.5 transition ${
-                        isHighlighted
-                          ? 'bg-[var(--accent-emerald-soft)] ring-2 ring-[var(--accent-emerald)]'
-                          : 'hover:bg-[var(--bg-surface-muted)]'
-                      }`}
-                    >
-                      <span>
-                        <ArabicWord
-                          word={word}
-                          script={settings.script}
-                          showTajweedColors={settings.showTajweedColors}
-                        />
-                      </span>
-                      {settings.showWbwInline && word.ro ? (
-                        <span
-                          dir="ltr"
-                          className="mt-1 font-sans text-[10px] leading-tight font-medium text-[var(--text-secondary)]"
+                return (
+                  <div
+                    dir="rtl"
+                    className={`${quranFontClass} flex flex-wrap items-baseline gap-x-2 gap-y-2 py-2 ${
+                      settings.showTajweedColors ? 'tajweed-active' : ''
+                    } ${isSpotlightAyah ? 'zuq-spotlight-ayah' : ''} ${FONT_SIZE_CLASS[settings.fontScale]}`}
+                  >
+                    {ayah.w.map((word) => {
+                      const wordKey = `${surah.id}:${ayah.n}:${word.i}`;
+                      const isHighlighted = activeWordKey === wordKey;
+                      const isWordUnrecited =
+                        isSpotlightAyah && word.i > activeReadWordIndex;
+                      const segs =
+                        settings.script === 'indopak' ? word.si || word.s : word.s;
+                      const hasQalqalah =
+                        word.r.includes('qalaqah') ||
+                        segs.some((seg) => seg[1] === 'qalaqah');
+                      const hasTakhfeem = segs.some((seg) => seg[1] === 'takhfeem');
+
+                      return (
+                        <button
+                          key={word.i}
+                          type="button"
+                          onClick={() => onInspectWord(word, ayah.n)}
+                          className={`group inline-flex flex-col items-center rounded-xl px-1.5 py-0.5 transition ${
+                            isWordUnrecited ? 'zuq-unrecited ' : ''
+                          }${
+                            isHighlighted
+                              ? hasQalqalah
+                                ? isSpotlightAyah
+                                  ? 'zuq-qalqalah-vibrate'
+                                  : 'zuq-qalqalah-vibrate bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_16%,transparent)]'
+                                : hasTakhfeem
+                                  ? isSpotlightAyah
+                                    ? 'zuq-takhfeem-swell'
+                                    : 'zuq-takhfeem-swell bg-[color-mix(in_srgb,var(--tajweed-takhfeem)_16%,transparent)]'
+                                  : isSpotlightAyah
+                                    ? ''
+                                    : 'bg-[var(--accent-emerald-soft)]'
+                              : 'hover:bg-[var(--bg-surface-muted)]'
+                          }`}
                         >
-                          {word.ro}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold text-[var(--text-secondary)]">
-                  {ayah.n}
-                </span>
-              </div>
+                          <span>
+                            <ArabicWord
+                              word={word}
+                              script={settings.script}
+                              showTajweedColors={settings.showTajweedColors}
+                              highlightPronunciation={isHighlighted}
+                            />
+                          </span>
+                          {settings.showWbwInline && word.ro ? (
+                            <span
+                              dir="ltr"
+                              className="mt-1 font-sans text-[10px] leading-tight font-medium text-[var(--text-secondary)]"
+                            >
+                              {word.ro}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold text-[var(--text-secondary)]">
+                      {ayah.n}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {/* Primary & Optional On-Demand Translation */}
               <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">

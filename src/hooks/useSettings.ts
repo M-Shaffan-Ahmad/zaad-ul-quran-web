@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_RECITER_ID, getReciterById, type ReciterId } from '../data/reciters';
 import { TAJWEED_COLOR_CONTROLS } from '../data/tajweedRules';
 import type {
   FontScale,
@@ -20,10 +21,12 @@ const DEFAULT_SETTINGS: SettingsState = {
   showBothTranslations: false,
   fontScale: 'md',
   showTajweedColors: true,
+  spotlightReveal: true,
   tajweedColors: {},
   showWbwInline: false,
   showUrduScript: false,
-  msPerWeight: 165,
+  reciterId: DEFAULT_RECITER_ID,
+  paceMultiplier: 1.0,
   calibrated: false,
 };
 
@@ -53,15 +56,27 @@ function applyThemeMeta(theme: ThemeMode): void {
   }
 }
 
+function clampPaceMultiplier(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return 1.0;
+  return Math.round(Math.max(0.55, Math.min(1.5, num)) * 100) / 100;
+}
+
 function loadSettings(): SettingsState {
   const theme = readStoredTheme();
   try {
     const raw = localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, theme };
-    const parsed = JSON.parse(raw) as Partial<SettingsState>;
+    const parsed = JSON.parse(raw) as Partial<SettingsState> & { reciterId?: string };
+    const validReciterId = getReciterById(parsed.reciterId).id;
+    const paceMultiplier = clampPaceMultiplier(parsed.paceMultiplier);
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      reciterId: validReciterId,
+      paceMultiplier,
+      calibrated: typeof parsed.paceMultiplier === 'number' ? Boolean(parsed.calibrated) : false,
+      spotlightReveal: parsed.spotlightReveal !== false,
       theme,
     };
   } catch {
@@ -130,6 +145,10 @@ export function useSettings() {
     setSettings((prev) => ({ ...prev, showTajweedColors: !prev.showTajweedColors }));
   }, []);
 
+  const toggleSpotlightReveal = useCallback(() => {
+    setSettings((prev) => ({ ...prev, spotlightReveal: !prev.spotlightReveal }));
+  }, []);
+
   const setTajweedColor = useCallback((key: TajweedColorKey, hex: string) => {
     setSettings((prev) => ({
       ...prev,
@@ -153,9 +172,18 @@ export function useSettings() {
     setSettings((prev) => ({ ...prev, showUrduScript: !prev.showUrduScript }));
   }, []);
 
-  const setCalibrationSpeed = useCallback((msPerWeight: number, calibrated = true) => {
-    const clamped = Math.max(85, Math.min(360, Math.round(msPerWeight)));
-    setSettings((prev) => ({ ...prev, msPerWeight: clamped, calibrated }));
+  const setReciterId = useCallback((reciterId: ReciterId) => {
+    setSettings((prev) => ({
+      ...prev,
+      reciterId: getReciterById(reciterId).id,
+      paceMultiplier: 1.0,
+      calibrated: false,
+    }));
+  }, []);
+
+  const setPaceMultiplier = useCallback((multiplier: number, calibrated = false) => {
+    const clamped = clampPaceMultiplier(multiplier);
+    setSettings((prev) => ({ ...prev, paceMultiplier: clamped, calibrated }));
   }, []);
 
   return {
@@ -166,11 +194,13 @@ export function useSettings() {
     toggleBothTranslations,
     setFontScale,
     toggleTajweedColors,
+    toggleSpotlightReveal,
     setTajweedColor,
     applyTajweedPreset,
     resetTajweedColors,
     toggleWbwInline,
     toggleUrduScript,
-    setCalibrationSpeed,
+    setReciterId,
+    setPaceMultiplier,
   };
 }

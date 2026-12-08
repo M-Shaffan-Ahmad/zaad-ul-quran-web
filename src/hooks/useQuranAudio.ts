@@ -11,16 +11,87 @@ interface AudioPlaybackTarget {
   ayah?: AyahData;
 }
 
-export function useQuranAudio() {
+export interface AudioFrameSnapshot {
+  active: boolean;
+  mode: 'word' | 'ayah' | null;
+  key: string | null;
+  surahId: number | null;
+  ayahNumber: number | null;
+  wordKey: string | null;
+  wordStartMs: number;
+  wordEndMs: number;
+  nowMs: number;
+  playbackRate: number;
+}
+
+const IDLE_AUDIO_FRAME: AudioFrameSnapshot = {
+  active: false,
+  mode: null,
+  key: null,
+  surahId: null,
+  ayahNumber: null,
+  wordKey: null,
+  wordStartMs: 0,
+  wordEndMs: 0,
+  nowMs: 0,
+  playbackRate: 1,
+};
+
+function clampPlaybackRate(rate: number): number {
+  return Math.min(1.5, Math.max(0.55, Number.isFinite(rate) ? rate : 1));
+}
+
+function applyPlaybackRate(audio: HTMLAudioElement, rate: number) {
+  audio.playbackRate = rate;
+  const audioWithPitch = audio as HTMLAudioElement & { preservesPitch?: boolean };
+  if ('preservesPitch' in audioWithPitch) {
+    audioWithPitch.preservesPitch = true;
+  }
+}
+
+export function useQuranAudio(playbackRate = 1.0) {
+  const rate = clampPlaybackRate(playbackRate);
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const targetRef = useRef<AudioPlaybackTarget | null>(null);
   const loadedUrlRef = useRef<string>('');
+  const lastWordKeyRef = useRef<string | null>(null);
+  const frameRef = useRef<AudioFrameSnapshot>(IDLE_AUDIO_FRAME);
+  const frameSubscribersRef = useRef<Set<(frame: AudioFrameSnapshot) => void>>(new Set());
 
   const [playingKey, setPlayingKey] = useState<string | null>(null);
   const [activeWordKey, setActiveWordKey] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+
+  const emitAudioFrame = useCallback((frame: AudioFrameSnapshot) => {
+    frameRef.current = frame;
+    frameSubscribersRef.current.forEach((cb) => cb(frame));
+  }, []);
+
+  const subscribeAudioFrame = useCallback((cb: (frame: AudioFrameSnapshot) => void) => {
+    frameSubscribersRef.current.add(cb);
+    cb(frameRef.current);
+    return () => {
+      frameSubscribersRef.current.delete(cb);
+    };
+  }, []);
+
+  const syncActiveWordKey = useCallback((nextKey: string | null) => {
+    if (lastWordKeyRef.current !== nextKey) {
+      lastWordKeyRef.current = nextKey;
+      setActiveWordKey(nextKey);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      applyPlaybackRate(audioRef.current, rate);
+    }
+  }, [rate]);
 
   const cancelLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -36,9 +107,10 @@ export function useQuranAudio() {
       audioRef.current.pause();
     }
     setPlayingKey(null);
-    setActiveWordKey(null);
+    syncActiveWordKey(null);
     setIsLoading(false);
-  }, [cancelLoop]);
+    emitAudioFrame(IDLE_AUDIO_FRAME);
+  }, [cancelLoop, emitAudioFrame, syncActiveWordKey]);
 
   useEffect(() => {
     return () => {
@@ -105,6 +177,7 @@ export function useQuranAudio() {
         if (targetRef.current?.key !== target.key) return;
 
         const padMs = target.mode === 'word' ? 75 : 120;
+        applyPlaybackRate(audio, rateRef.current);
         audio.currentTime = Math.max(0, target.startMs / 1000);
         await audio.play();
         setIsLoading(false);
@@ -116,34 +189,70 @@ export function useQuranAudio() {
           }
 
           const nowMs = audio.currentTime * 1000;
-          if (currentTarget.mode === 'ayah' && currentTarget.ayah) {
-            const word = currentTarget.ayah.w.find(
-              (w) => nowMs >= w.a0 && nowMs <= w.a1 + 40
-            );
-            setActiveWordKey(
-              word ? `${currentTarget.surahId}:${currentTarget.ayahNumber}:${word.i}` : null
-            );
-          } else {
-            setActiveWordKey(currentTarget.key);
-          }
-
           if (nowMs >= currentTarget.endMs + padMs || audio.ended) {
             audio.pause();
             targetRef.current = null;
             setPlayingKey(null);
-            setActiveWordKey(null);
+            syncActiveWordKey(null);
+            emitAudioFrame(IDLE_AUDIO_FRAME);
             return;
           }
+
+          let nextWordKey: string | null = null;
+          let wordStartMs = currentTarget.startMs;
+          let wordEndMs = currentTarget.endMs;
+
+          if (currentTarget.mode === 'ayah' && currentTarget.ayah) {
+            const words = currentTarget.ayah.w;
+            let matchedWord = words.find((w) => nowMs >= w.a0 && nowMs <= w.a1 + 40);
+            if (
+              !matchedWord &&
+              words.length > 0 &&
+              nowMs >= words[0].a0 &&
+              nowMs <= currentTarget.endMs
+            ) {
+              for (let i = words.length - 1; i >= 0; i -= 1) {
+                if (words[i].a0 <= nowMs) {
+                  matchedWord = words[i];
+                  break;
+                }
+              }
+            }
+
+            if (matchedWord) {
+              nextWordKey = `${currentTarget.surahId}:${currentTarget.ayahNumber}:${matchedWord.i}`;
+              wordStartMs = matchedWord.a0;
+              wordEndMs = matchedWord.a1;
+            }
+          } else {
+            nextWordKey = currentTarget.key;
+          }
+
+          syncActiveWordKey(nextWordKey);
+          emitAudioFrame({
+            active: true,
+            mode: currentTarget.mode,
+            key: currentTarget.key,
+            surahId: currentTarget.surahId,
+            ayahNumber: currentTarget.ayahNumber,
+            wordKey: nextWordKey,
+            wordStartMs,
+            wordEndMs,
+            nowMs,
+            playbackRate: rateRef.current,
+          });
 
           rafRef.current = requestAnimationFrame(tick);
         };
 
-        rafRef.current = requestAnimationFrame(tick);
+        tick();
       } catch {
+        loadedUrlRef.current = '';
         setIsLoading(false);
         setPlayingKey(null);
-        setActiveWordKey(null);
+        syncActiveWordKey(null);
         targetRef.current = null;
+        emitAudioFrame(IDLE_AUDIO_FRAME);
         setAudioError('Qari audio play nahi ho saka. Internet connection check karein.');
       }
     },
@@ -192,5 +301,6 @@ export function useQuranAudio() {
     playWord,
     playAyah,
     stop,
+    subscribeAudioFrame,
   };
 }

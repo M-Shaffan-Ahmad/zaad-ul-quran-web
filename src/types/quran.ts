@@ -1,3 +1,6 @@
+import type { ReciterId } from '../data/reciters';
+
+export type { ReciterId };
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type FontScale = 'sm' | 'md' | 'lg';
 export type QuranScript = 'indopak' | 'uthmani';
@@ -85,7 +88,19 @@ export interface SurahData extends SurahMeta {
   ayahs: AyahData[];
 }
 
-export type WordPracticeStatus = 'clean' | 'rushed' | 'iqlab_gesture';
+export type WordPracticeStatus = 'clean' | 'rushed' | 'overheld' | 'qalqalah_bounce';
+
+export type ZoneIssueKind = 'rushed' | 'overheld' | 'qalqalah_bounce' | 'izhar_overheld';
+
+export interface MissedTajweedZone {
+  text: string;
+  rule: string;
+  issue: ZoneIssueKind;
+  actualMs: number;
+  expectedMs: number;
+  maxPassMs?: number;
+  targetCounts: number;
+}
 
 export interface TajweedWordResult {
   wordIndex: number;
@@ -94,6 +109,11 @@ export interface TajweedWordResult {
   status: WordPracticeStatus;
   actualMs: number;
   expectedMs: number;
+  maxPassMs?: number;
+  issueLabel?: string;
+  targetCounts: number;
+  rules: string[];
+  missedZones?: MissedTajweedZone[];
 }
 
 export interface TajweedAyahPractice {
@@ -134,9 +154,11 @@ export interface SettingsState {
   showBothTranslations: boolean;
   fontScale: FontScale;
   showTajweedColors: boolean;
+  spotlightReveal: boolean;
   tajweedColors: Partial<Record<TajweedColorKey, string>>;
   showWbwInline: boolean;
   showUrduScript: boolean;
-  msPerWeight: number;
+  reciterId: ReciterId;
+  paceMultiplier: number;
   calibrated: boolean;
 }

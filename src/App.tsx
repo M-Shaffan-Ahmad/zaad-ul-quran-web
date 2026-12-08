@@ -9,8 +9,10 @@ import { GlossaryDialog } from './components/GlossaryDialog';
 import { useProgress } from './hooks/useProgress';
 import { useSettings } from './hooks/useSettings';
 import { useQuranAudio } from './hooks/useQuranAudio';
+import { useReciterAudioData } from './hooks/useReciterAudioData';
 import { useTranslationPack } from './hooks/useTranslationPack';
 import { findGlossaryEntry, type GlossaryEntry } from './data/romanGlossary';
+import { getReciterById, type ReciterId } from './data/reciters';
 import type { SurahData, SurahMeta, WordData } from './types/quran';
 
 const DATA_VERSION = 'v6';
@@ -56,12 +58,14 @@ export function App() {
     toggleBothTranslations,
     setFontScale,
     toggleTajweedColors,
+    toggleSpotlightReveal,
     setTajweedColor,
     applyTajweedPreset,
     resetTajweedColors,
     toggleWbwInline,
     toggleUrduScript,
-    setCalibrationSpeed,
+    setReciterId,
+    setPaceMultiplier,
   } = useSettings();
 
   const { enMap, urMap, loadingEn, loadEnglishForSurah } = useTranslationPack({
@@ -80,7 +84,45 @@ export function App() {
     playWord,
     playAyah,
     stop: stopAudio,
-  } = useQuranAudio();
+    subscribeAudioFrame,
+  } = useQuranAudio(settings.paceMultiplier);
+
+  const activeReciter = useMemo(
+    () => getReciterById(settings.reciterId),
+    [settings.reciterId]
+  );
+
+  const {
+    resolvedSurah,
+    isLoadingReciter,
+    reciterError,
+  } = useReciterAudioData({
+    surah: surahData,
+    reciterId: settings.reciterId,
+  });
+
+  const activeSurahData = resolvedSurah ?? surahData;
+
+  const { prev: inspectedPrevWord, next: inspectedNextWord } = useMemo(() => {
+    if (!inspectedWord || !activeSurahData) {
+      return { prev: undefined, next: undefined };
+    }
+    const ayah = activeSurahData.ayahs.find((a) => a.n === inspectedWord.ayahNumber);
+    if (!ayah) return { prev: undefined, next: undefined };
+    const idx = ayah.w.findIndex((w) => w.i === inspectedWord.word.i);
+    return {
+      prev: idx > 0 ? ayah.w[idx - 1] : undefined,
+      next: idx >= 0 && idx < ayah.w.length - 1 ? ayah.w[idx + 1] : undefined,
+    };
+  }, [activeSurahData, inspectedWord]);
+
+  const handleReciterChange = useCallback(
+    (nextId: ReciterId) => {
+      stopAudio();
+      setReciterId(nextId);
+    },
+    [setReciterId, stopAudio]
+  );
 
   // Load 114-Surah index on mount
   useEffect(() => {
@@ -200,7 +242,7 @@ export function App() {
           onOpenSurah={handleOpenSurah}
           onToggleSaveWord={toggleSavedWord}
         />
-      ) : loadingSurah || !surahData ? (
+      ) : loadingSurah || !activeSurahData ? (
         <div className="mx-auto max-w-4xl px-4 py-12">
           {surahError ? (
             <div className="rounded-2xl border border-[var(--accent-rose)] bg-[var(--accent-rose-soft)] p-5 text-center text-sm text-[var(--accent-rose)]">
@@ -216,7 +258,7 @@ export function App() {
         </div>
       ) : activeTab === 'read' ? (
         <ReadModeView
-          surah={surahData}
+          surah={activeSurahData}
           initialPortionIndex={initialPortionIndex}
           settings={settings}
           progress={progress}
@@ -226,7 +268,7 @@ export function App() {
           playingKey={playingKey}
           activeWordKey={activeWordKey}
           isLoadingAudio={isLoadingAudio}
-          audioError={audioError}
+          audioError={audioError ?? reciterError}
           onScriptChange={setScript}
           onRequestEnglish={() => {
             if (selectedSurahId !== null) {
@@ -245,19 +287,25 @@ export function App() {
         />
       ) : (
         <TajweedGlideView
-          surah={surahData}
+          surah={activeSurahData}
           initialPortionIndex={initialPortionIndex}
           focusAyahNumber={focusAyahNumber}
           settings={settings}
+          activeReciter={activeReciter}
+          isLoadingReciter={isLoadingReciter}
+          reciterError={reciterError}
           playingKey={playingKey}
           activeWordKey={activeWordKey}
           isLoadingAudio={isLoadingAudio}
           audioError={audioError}
-          onCalibrated={(ms) => setCalibrationSpeed(ms, true)}
+          onReciterChange={handleReciterChange}
+          onPaceChange={setPaceMultiplier}
+          onToggleSpotlightReveal={toggleSpotlightReveal}
           onAyahPracticed={recordTajweedPractice}
           onPlayWord={playWord}
           onPlayAyah={playAyah}
           onStopAudio={stopAudio}
+          subscribeAudioFrame={subscribeAudioFrame}
           onInspectWord={(word, ayahNumber) => setInspectedWord({ word, ayahNumber })}
         />
       )}
@@ -272,11 +320,13 @@ export function App() {
         onToggleBothTranslations={toggleBothTranslations}
         onFontScaleChange={setFontScale}
         onToggleTajweedColors={toggleTajweedColors}
+        onToggleSpotlightReveal={toggleSpotlightReveal}
         onSetTajweedColor={setTajweedColor}
         onApplyTajweedPreset={applyTajweedPreset}
         onResetTajweedColors={resetTajweedColors}
         onToggleWbwInline={toggleWbwInline}
         onToggleUrduScript={toggleUrduScript}
+        onReciterChange={handleReciterChange}
         onResetProgress={() => {
           resetProgress();
           setSettingsOpen(false);
@@ -287,10 +337,15 @@ export function App() {
         open={Boolean(inspectedWord)}
         onClose={() => setInspectedWord(null)}
         word={inspectedWord?.word ?? null}
+        prevWord={inspectedPrevWord}
+        nextWord={inspectedNextWord}
         script={settings.script}
-        surahId={surahData?.id ?? selectedSurahId ?? 1}
+        surahId={activeSurahData?.id ?? selectedSurahId ?? 1}
         ayahNumber={inspectedWord?.ayahNumber ?? 1}
-        audioUrl={surahData?.audioUrl ?? ''}
+        audioUrl={activeSurahData?.audioUrl ?? ''}
+        reciter={activeReciter}
+        paceMultiplier={settings.paceMultiplier}
+        showTajweedColors={settings.showTajweedColors}
         playingKey={playingKey}
         isLoadingAudio={isLoadingAudio}
         onPlayWord={playWord}

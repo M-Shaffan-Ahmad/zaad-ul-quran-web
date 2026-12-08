@@ -150,7 +150,7 @@ export const TAJWEED_RULES: Record<string, TajweedRuleInfo> = {
     tipRo:
       'Noon Sakin ya Tanween ke baad "ب" aaye to Noon ko chhote Meem (م) mein badal kar honton ko halka sa milakar 2 harakaat ghunnah karein.',
     gestureHint:
-      'Iqlab word par ungli ko halka sa upar-neeche dip karein ya chhota circle banayein aur 2 counts ghunnah mehsoos karein.',
+      'Iqlab word par honton ko narmi se milakar Meem (م) ki awaaz ke saath 2 counts ghunnah par thehrein.',
   },
   madda_necessary: {
     key: 'madda_necessary',
@@ -286,11 +286,25 @@ export const TAJWEED_RULES: Record<string, TajweedRuleInfo> = {
     key: 'qalaqah',
     label: 'Qalqalah',
     arabicName: 'قلقلة',
-    countsHint: 'Crisp echo bounce',
+    countsHint: 'Crisp ↑ echo bounce',
     colorVar: 'var(--tajweed-qalqalah)',
     badgeBg: 'color-mix(in srgb, var(--tajweed-qalqalah) 14%, transparent)',
     tipRo:
       'Qalqalah harf (ق ط ب ج د) jab sakin ho to makhraj se halka sa saaf bounce (goonj) nikalein, zabar/zer ki harakat na lagayein.',
+    gestureHint:
+      'Qalqalah harf (ق ط ب ج د) par ungli ko halka sa upar-neeche bounce (↑ flick) karein taake goonj ka ehsaas yaad rahe—lamba flat hold na karein.',
+  },
+  izhar_halqi: {
+    key: 'izhar_halqi',
+    label: 'Izhar Halqi',
+    arabicName: 'إظهار حلقي',
+    countsHint: 'Crisp — NO Ghunnah',
+    colorVar: 'var(--tajweed-izhar)',
+    badgeBg: 'color-mix(in srgb, var(--tajweed-izhar) 14%, transparent)',
+    tipRo:
+      'Noon Sakin ya Tanween ke baad Huroof-e-Halqi (ء ه ع ح غ خ) aaye to Noon ko saaf aur jaldi padhein—yahan Ghunnah ya lamba kheenchao NAHI hoga.',
+    gestureHint:
+      'Izhar Halqi par rukna ya Ghunnah karna mana hai—saaf aur tez aage glide karein.',
   },
   idgham_mutajanisayn: {
     key: 'idgham_mutajanisayn',

@@ -1,6 +1,8 @@
 import { Volume2, Loader2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { ArabicWord } from './ArabicWord';
+import { WordClusterDrill } from './WordClusterDrill';
+import type { ReciterInfo } from '../data/reciters';
 import { getRuleInfo } from '../data/tajweedRules';
 import type { QuranScript, WordData } from '../types/quran';
 
@@ -8,10 +10,15 @@ interface WordInspectorDialogProps {
   open: boolean;
   onClose: () => void;
   word: WordData | null;
+  prevWord?: WordData;
+  nextWord?: WordData;
   script: QuranScript;
   surahId: number;
   ayahNumber: number;
   audioUrl: string;
+  reciter: ReciterInfo;
+  paceMultiplier: number;
+  showTajweedColors: boolean;
   playingKey: string | null;
   isLoadingAudio: boolean;
   onPlayWord: (audioUrl: string, startMs: number, endMs: number, wordKey: string) => void;
@@ -21,10 +28,15 @@ export function WordInspectorDialog({
   open,
   onClose,
   word,
+  prevWord,
+  nextWord,
   script,
   surahId,
   ayahNumber,
   audioUrl,
+  reciter,
+  paceMultiplier,
+  showTajweedColors,
   playingKey,
   isLoadingAudio,
   onPlayWord,
@@ -73,9 +85,19 @@ export function WordInspectorDialog({
             ) : (
               <Volume2 className="h-3.5 w-3.5" />
             )}
-            <span>{isPlayingThis ? 'Playing Qari Audio...' : 'Listen (Al-Husary Muallim)'}</span>
+            <span>{isPlayingThis ? 'Playing Qari Audio...' : `Listen (${reciter.shortName})`}</span>
           </button>
         </div>
+
+        <WordClusterDrill
+          word={word}
+          prevWord={prevWord}
+          nextWord={nextWord}
+          script={script}
+          reciter={reciter}
+          paceMultiplier={paceMultiplier}
+          showTajweedColors={showTajweedColors}
+        />
 
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">

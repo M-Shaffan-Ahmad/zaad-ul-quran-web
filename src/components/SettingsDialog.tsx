@@ -1,5 +1,6 @@
 import { Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
+import { RECITERS, type ReciterId } from '../data/reciters';
 import { TAJWEED_COLOR_CONTROLS, TAJWEED_COLOR_PRESETS } from '../data/tajweedRules';
 import type {
   FontScale,
@@ -20,11 +21,13 @@ interface SettingsDialogProps {
   onToggleBothTranslations: () => void;
   onFontScaleChange: (scale: FontScale) => void;
   onToggleTajweedColors: () => void;
+  onToggleSpotlightReveal: () => void;
   onSetTajweedColor: (key: TajweedColorKey, hex: string) => void;
   onApplyTajweedPreset: (colors: Partial<Record<TajweedColorKey, string>>) => void;
   onResetTajweedColors: () => void;
   onToggleWbwInline: () => void;
   onToggleUrduScript: () => void;
+  onReciterChange: (reciterId: ReciterId) => void;
   onResetProgress: () => void;
 }
 
@@ -47,11 +50,13 @@ export function SettingsDialog({
   onToggleBothTranslations,
   onFontScaleChange,
   onToggleTajweedColors,
+  onToggleSpotlightReveal,
   onSetTajweedColor,
   onApplyTajweedPreset,
   onResetTajweedColors,
   onToggleWbwInline,
   onToggleUrduScript,
+  onReciterChange,
   onResetProgress,
 }: SettingsDialogProps) {
   const themeOptions: { value: ThemeMode; label: string; icon: typeof Monitor }[] = [
@@ -187,12 +192,45 @@ export function SettingsDialog({
           </div>
         </div>
 
+        <div>
+          <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Reciter (Qari · Audio &amp; Glide Pace)
+          </label>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {RECITERS.map((rec) => {
+              const active = settings.reciterId === rec.id;
+              return (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => onReciterChange(rec.id)}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    active
+                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <div className="truncate text-xs font-bold">{rec.shortName}</div>
+                  <div className="truncate text-[10px] opacity-80">{rec.style}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
           <ToggleRow
             label="Tajweed Rule Colors"
             hint="Highlight Madd, Ghunnah, Ikhfa, Iqlab & Qalqalah"
             checked={settings.showTajweedColors}
             onToggle={onToggleTajweedColors}
+          />
+
+          <ToggleRow
+            label="Spotlight Reveal During Playback"
+            hint="Dim unrecited letters to grey and light up each Tajweed rule as recited"
+            checked={settings.spotlightReveal}
+            onToggle={onToggleSpotlightReveal}
           />
 
           {settings.showTajweedColors ? (
