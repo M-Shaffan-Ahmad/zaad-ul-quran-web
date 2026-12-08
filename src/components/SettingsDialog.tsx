@@ -1,0 +1,385 @@
+import { Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
+import { ModalDialog } from './ModalDialog';
+import { TAJWEED_COLOR_CONTROLS, TAJWEED_COLOR_PRESETS } from '../data/tajweedRules';
+import type {
+  FontScale,
+  PrimaryTranslation,
+  QuranScript,
+  SettingsState,
+  TajweedColorKey,
+  ThemeMode,
+} from '../types/quran';
+
+interface SettingsDialogProps {
+  open: boolean;
+  onClose: () => void;
+  settings: SettingsState;
+  onThemeChange: (theme: ThemeMode) => void;
+  onScriptChange: (script: QuranScript) => void;
+  onPrimaryTranslationChange: (lang: PrimaryTranslation) => void;
+  onToggleBothTranslations: () => void;
+  onFontScaleChange: (scale: FontScale) => void;
+  onToggleTajweedColors: () => void;
+  onSetTajweedColor: (key: TajweedColorKey, hex: string) => void;
+  onApplyTajweedPreset: (colors: Partial<Record<TajweedColorKey, string>>) => void;
+  onResetTajweedColors: () => void;
+  onToggleWbwInline: () => void;
+  onToggleUrduScript: () => void;
+  onResetProgress: () => void;
+}
+
+function isDarkEffective(theme: ThemeMode): boolean {
+  if (theme === 'dark') return true;
+  if (theme === 'light') return false;
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches
+  );
+}
+
+export function SettingsDialog({
+  open,
+  onClose,
+  settings,
+  onThemeChange,
+  onScriptChange,
+  onPrimaryTranslationChange,
+  onToggleBothTranslations,
+  onFontScaleChange,
+  onToggleTajweedColors,
+  onSetTajweedColor,
+  onApplyTajweedPreset,
+  onResetTajweedColors,
+  onToggleWbwInline,
+  onToggleUrduScript,
+  onResetProgress,
+}: SettingsDialogProps) {
+  const themeOptions: { value: ThemeMode; label: string; icon: typeof Monitor }[] = [
+    { value: 'system', label: 'System', icon: Monitor },
+    { value: 'light', label: 'Light', icon: Sun },
+    { value: 'dark', label: 'Dark', icon: Moon },
+  ];
+
+  const fontOptions: { value: FontScale; label: string }[] = [
+    { value: 'sm', label: 'Compact' },
+    { value: 'md', label: 'Balanced' },
+    { value: 'lg', label: 'Large' },
+  ];
+
+  const scriptOptions: { value: QuranScript; label: string; hint: string }[] = [
+    { value: 'indopak', label: 'IndoPak', hint: 'South Asian style' },
+    { value: 'uthmani', label: 'Uthmani', hint: 'Madani script' },
+  ];
+
+  const translationOptions: { value: PrimaryTranslation; label: string; hint: string }[] = [
+    { value: 'roman', label: 'Roman Urdu', hint: 'Default · easy flow' },
+    { value: 'english', label: 'English', hint: 'Sahih International' },
+  ];
+
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      title="Reading & Display Settings"
+      subtitle="Customize your Fehm reading experience"
+    >
+      <div className="space-y-5">
+        <div>
+          <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Appearance
+          </label>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {themeOptions.map(({ value, label, icon: Icon }) => {
+              const active = settings.theme === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => onThemeChange(value)}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Primary Translation
+          </label>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {translationOptions.map(({ value, label, hint }) => {
+              const active = settings.primaryTranslation === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => onPrimaryTranslationChange(value)}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    active
+                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{label}</div>
+                  <div className="text-[10px] opacity-80">{hint}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Quran Script (Digital Khatt)
+          </label>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {scriptOptions.map(({ value, label, hint }) => {
+              const active = settings.script === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => onScriptChange(value)}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    active
+                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{label}</div>
+                  <div className="text-[10px] opacity-80">{hint}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Arabic Text Size
+          </label>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {fontOptions.map(({ value, label }) => {
+              const active = settings.fontScale === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => onFontScaleChange(value)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
+          <ToggleRow
+            label="Tajweed Rule Colors"
+            hint="Highlight Madd, Ghunnah, Ikhfa, Iqlab & Qalqalah"
+            checked={settings.showTajweedColors}
+            onToggle={onToggleTajweedColors}
+          />
+
+          {settings.showTajweedColors ? (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Tajweed Colors
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {TAJWEED_COLOR_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onApplyTajweedPreset(preset.colors)}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--text-primary)]"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  {Object.keys(settings.tajweedColors).length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={onResetTajweedColors}
+                      aria-label="Reset all Tajweed colors"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--accent-rose)] transition hover:bg-[var(--accent-rose-soft)]"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      <span>Reset</span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Live preview strip */}
+              <div
+                dir="rtl"
+                className={`${
+                  settings.script === 'indopak' ? 'font-quran-indopak' : 'font-quran-uthmani'
+                } tajweed-active flex items-center justify-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-2xl`}
+              >
+                {settings.script === 'indopak' ? (
+                  <>
+                    <span>
+                      <span>{'ال\u200d'}</span>
+                      <span className="tj-takhfeem">{'\u200dضَّ\u200d'}</span>
+                      <span className="tj-madda_necessary">{'\u200dآ'}</span>
+                      <span>{'لِّ\u200d'}</span>
+                      <span className="tj-madda_permissible">{'\u200dيْ\u200d'}</span>
+                      <span>{'\u200dنَ'}</span>
+                    </span>
+                    <span className="text-[var(--border-strong)]">·</span>
+                    <span>
+                      <span className="tj-takhfeem">{'قَ\u200d'}</span>
+                      <span>{'\u200dدِ'}</span>
+                      <span className="tj-madda_permissible">{'يْ\u200d'}</span>
+                      <span className="tj-takhfeem">{'\u200dرُ'}</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      <span className="tj-ham_wasl">ٱ</span>
+                      <span className="tj-laam_shamsiyah">{'ل\u200d'}</span>
+                      <span className="tj-takhfeem">{'\u200dضَّ\u200d'}</span>
+                      <span className="tj-madda_necessary">{'\u200dآ'}</span>
+                      <span>{'لِّ\u200d'}</span>
+                      <span className="tj-madda_permissible">{'\u200dي\u200d'}</span>
+                      <span>{'\u200dنَ'}</span>
+                    </span>
+                    <span className="text-[var(--border-strong)]">·</span>
+                    <span>
+                      <span className="tj-ikhfa">{'قَ\u200d'}</span>
+                      <span>{'\u200dدِ'}</span>
+                      <span className="tj-madda_permissible">{'ي\u200d'}</span>
+                      <span>{'\u200dرٌ'}</span>
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {TAJWEED_COLOR_CONTROLS.map((ctrl) => {
+                  const defaultHex = isDarkEffective(settings.theme)
+                    ? ctrl.defaultDark
+                    : ctrl.defaultLight;
+                  const currentHex = settings.tajweedColors[ctrl.key] ?? defaultHex;
+                  return (
+                    <label
+                      key={ctrl.key}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 transition hover:border-[var(--border-strong)]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[11px] font-bold text-[var(--text-primary)]">
+                          {ctrl.label}
+                        </div>
+                        <div className="font-quran text-xs text-[var(--text-secondary)]">
+                          {ctrl.arabicName}
+                        </div>
+                      </div>
+                      <input
+                        type="color"
+                        value={currentHex}
+                        onChange={(e) => onSetTajweedColor(ctrl.key, e.target.value)}
+                        aria-label={`Pick color for ${ctrl.label}`}
+                        className="h-7 w-9 shrink-0 cursor-pointer rounded-md border border-[var(--border-subtle)] bg-transparent p-0.5"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          <ToggleRow
+            label="Show Both Translations"
+            hint="Always display Roman Urdu & Sahih International together"
+            checked={settings.showBothTranslations}
+            onToggle={onToggleBothTranslations}
+          />
+          <ToggleRow
+            label="Show Word-by-Word Roman Urdu"
+            hint="Display mini Roman Urdu meanings directly under Arabic words"
+            checked={settings.showWbwInline}
+            onToggle={onToggleWbwInline}
+          />
+          <ToggleRow
+            label="Show Urdu Script (Nastaliq)"
+            hint="Optional secondary Urdu script below Roman Urdu"
+            checked={settings.showUrduScript}
+            onToggle={onToggleUrduScript}
+          />
+        </div>
+
+        <div className="border-t border-[var(--border-subtle)] pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Reset Ramadan Progress
+              </p>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Clears saved portions, Surahs & streak on this device
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onResetProgress}
+              className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-rose)] transition hover:bg-[var(--accent-rose-soft)]"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}
+
+interface ToggleRowProps {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+function ToggleRow({ label, hint, checked, onToggle }: ToggleRowProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--border-strong)]"
+    >
+      <div>
+        <div className="text-xs font-semibold text-[var(--text-primary)]">{label}</div>
+        <div className="text-[11px] text-[var(--text-secondary)]">{hint}</div>
+      </div>
+      <span
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+          checked ? 'bg-[var(--accent-emerald)]' : 'bg-[var(--border-strong)]'
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-4.5' : 'translate-x-1'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}

@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'DigitalKhattIndoPak';
+  src: url('/fonts/DigitalKhattIndoPak.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DigitalKhattUthmani';
+  src: url('/fonts/DigitalKhattQuranicV1.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --bg-page: light-dark(#faf6ee, #0d1514);
+  --bg-surface: light-dark(#ffffff, #14201e);
+  --bg-surface-muted: light-dark(#f3ece0, #1b2a27);
+  --bg-elevated: light-dark(#fffdf8, #192825);
+  --text-primary: light-dark(#17211f, #eef3f1);
+  --text-secondary: light-dark(#4e5e5a, #a6b7b2);
+  --text-muted: light-dark(#768681, #7c908b);
+  --border-subtle: light-dark(#e6dcc9, #243734);
+  --border-strong: light-dark(#cfc1a8, #334c48);
+
+  --accent-emerald: light-dark(#0f6d52, #34d399);
+  --accent-emerald-soft: light-dark(#e4f4ee, #11342b);
+  --accent-emerald-fg: light-dark(#ffffff, #062119);
+
+  --accent-gold: light-dark(#b47819, #f2be5c);
+  --accent-gold-soft: light-dark(#fcf2dc, #312512);
+
+  --accent-amber: light-dark(#c25e08, #fb923c);
+  --accent-amber-soft: light-dark(#fff1e4, #331e0e);
+
+  --accent-rose: light-dark(#be123c, #fb7185);
+  --accent-rose-soft: light-dark(#ffe8ee, #36131d);
+
+  /* Tajweed rule semantic palette (aligned with mushaf2_0 TajweedColorService) */
+  --tajweed-madd-permissible: light-dark(#e67e00, #fb923c);
+  --tajweed-madd-obligatory: light-dark(#d32f2f, #f87171);
+  --tajweed-madd-necessary: light-dark(#8e24aa, #c084fc);
+  --tajweed-madd: var(--tajweed-madd-obligatory);
+  --tajweed-madd-soft: inherit;
+  --tajweed-ghunnah: light-dark(#2e7d4f, #5fbf8a);
+  --tajweed-ikhfa: light-dark(#c7860b, #e0a93b);
+  --tajweed-idgham: var(--tajweed-ghunnah);
+  --tajweed-iqlab: light-dark(#0097a7, #26c6da);
+  --tajweed-qalqalah: light-dark(#6d28d9, #a78bfa);
+  --tajweed-takhfeem: light-dark(#2a6fb0, #5fa8e0);
+  --tajweed-silent: light-dark(#8c7b72, #8d827a);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-quran-indopak {
+  font-family: 'DigitalKhattIndoPak', 'Amiri Quran', serif;
+}
+
+.font-quran-uthmani,
+.font-quran {
+  font-family: 'DigitalKhattUthmani', 'Amiri Quran', serif;
+}
+
+.font-urdu {
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif;
+}
+
+/* Tajweed coloring classes (stacking priority ensures colored Tajweed letters paint above plain/silent strokes) */
+.tajweed-active .tj-madda_necessary {
+  color: var(--tajweed-madd-necessary);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-madda_obligatory_mottasel {
+  color: var(--tajweed-madd-obligatory);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-madda_obligatory_monfasel,
+.tajweed-active .tj-madda_permissible {
+  color: var(--tajweed-madd-permissible);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-madda_normal {
+  color: inherit;
+}
+
+.tajweed-active .tj-ghunnah,
+.tajweed-active .tj-idgham_ghunnah,
+.tajweed-active .tj-idgham_shafawi {
+  color: var(--tajweed-ghunnah);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-ikhfa,
+.tajweed-active .tj-ikhafa,
+.tajweed-active .tj-ikhafa_shafawi {
+  color: var(--tajweed-ikhfa);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-iqlab {
+  color: var(--tajweed-iqlab);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-qalaqah {
+  color: var(--tajweed-qalqalah);
+  position: relative;
+  z-index: 3;
+}
+
+.tajweed-active .tj-takhfeem {
+  color: var(--tajweed-takhfeem);
+  position: relative;
+  z-index: 2;
+}
+
+.tajweed-active .tj-ham_wasl,
+.tajweed-active .tj-laam_shamsiyah,
+.tajweed-active .tj-slnt,
+.tajweed-active .tj-idgham_wo_ghunnah,
+.tajweed-active .tj-idgham_mutajanisayn,
+.tajweed-active .tj-idgham_mutaqaribayn {
+  color: var(--tajweed-silent);
+  position: relative;
+  z-index: 1;
+}
+
+/* Native modal dialog / mobile bottom sheet top-layer styling + animations */
+dialog.fehm-dialog {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  padding: 0;
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.36);
+
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+@media (max-width: 639px) {
+  dialog.fehm-dialog {
+    margin: auto auto 0 auto;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 1.5rem 1.5rem 0 0;
+    border-bottom: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.fehm-dialog {
+      transform: translateY(2.5rem);
+    }
+  }
+}
+
+@media (min-width: 640px) {
+  dialog.fehm-dialog {
+    max-width: min(92vw, 31rem);
+    width: 100%;
+    border-radius: 1.35rem;
+    margin: auto;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.fehm-dialog {
+      transform: scale(0.95) translateY(0.5rem);
+    }
+  }
+}
+
+dialog.fehm-dialog::backdrop {
+  background-color: rgba(8, 15, 13, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+dialog.fehm-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+
+    @starting-style {
+      transform: translateY(2.5rem);
+    }
+  }
+
+  &::backdrop {
+    background-color: rgba(8, 15, 13, 0.56);
+    backdrop-filter: blur(4px);
+
+    @starting-style {
+      background-color: rgba(8, 15, 13, 0);
+      backdrop-filter: blur(0px);
+    }
+  }
+}
+
+@media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+  dialog.fehm-dialog[open]:where(:not([data-closing])) {
+    @starting-style {
+      transform: scale(0.95) translateY(0.5rem);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.fehm-dialog,
+  dialog.fehm-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+}
+
+/* Touch surface for Finger-Glide Tajweed */
+.glide-surface {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
