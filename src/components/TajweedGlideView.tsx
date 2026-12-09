@@ -1105,7 +1105,7 @@ export function TajweedGlideView({
                         isWordUnrecited ? 'zuq-unrecited ' : ''
                       }${motionClass} ${stateClass}`}
                     >
-                      <span className="whitespace-nowrap">
+                      <span className="whitespace-pre">
                         <ArabicWord
                           word={word}
                           script={settings.script}

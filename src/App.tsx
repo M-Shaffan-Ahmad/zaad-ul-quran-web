@@ -15,7 +15,7 @@ import { findGlossaryEntry, type GlossaryEntry } from './data/romanGlossary';
 import { getReciterById, type ReciterId } from './data/reciters';
 import type { SurahData, SurahMeta, WordData } from './types/quran';
 
-const DATA_VERSION = 'v6';
+const DATA_VERSION = 'v9';
 
 export function App() {
   const [surahs, setSurahs] = useState<SurahMeta[]>([]);
@@ -29,7 +29,7 @@ export function App() {
   const [surahData, setSurahData] = useState<SurahData | null>(null);
   const [loadingSurah, setLoadingSurah] = useState(false);
   const [surahError, setSurahError] = useState<string | null>(null);
-  const surahCacheRef = useRef<Map<number, SurahData>>(new Map());
+  const surahCacheRef = useRef<Map<string, SurahData>>(new Map());
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inspectedWord, setInspectedWord] = useState<{
@@ -153,7 +153,8 @@ export function App() {
       return;
     }
 
-    const cached = surahCacheRef.current.get(selectedSurahId);
+    const cacheKey = `${DATA_VERSION}:${selectedSurahId}`;
+    const cached = surahCacheRef.current.get(cacheKey);
     if (cached) {
       setSurahData(cached);
       setSurahError(null);
@@ -171,7 +172,7 @@ export function App() {
       })
       .then((data) => {
         if (cancelled) return;
-        surahCacheRef.current.set(selectedSurahId, data);
+        surahCacheRef.current.set(cacheKey, data);
         setSurahData(data);
         setLoadingSurah(false);
       })
@@ -185,7 +186,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedSurahId]);
+  }, [selectedSurahId, DATA_VERSION]);
 
   const currentSurahMeta = useMemo(() => {
     if (selectedSurahId === null) return null;

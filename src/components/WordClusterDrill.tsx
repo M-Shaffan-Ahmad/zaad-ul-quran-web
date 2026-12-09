@@ -676,7 +676,10 @@ export function WordClusterDrill({
               : undefined;
 
           return (
-            <span className={wordMotionClass} style={wordHoldStyle}>
+            <span
+              className={`whitespace-pre${wordMotionClass ? ` ${wordMotionClass}` : ''}`}
+              style={wordHoldStyle}
+            >
               {zones.map((z) => {
                 const isActive = live?.zoneIndex === z.zoneIndex;
                 const isUnrecited =

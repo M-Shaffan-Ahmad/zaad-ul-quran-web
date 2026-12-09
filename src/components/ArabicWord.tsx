@@ -102,7 +102,15 @@ export function ArabicWord({
     );
   }
 
-  const plainText = script === 'indopak' ? word.ti || word.t : word.t;
+  const sanitizeInlineDisplay = (text: string) =>
+    text
+      .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+      .replace(/\s*٦\s*\u08e2/g, ' \u08e2');
+
+  const rawPlainText = sanitizeInlineDisplay(
+    script === 'indopak' ? word.ti || word.t : word.t
+  );
+  const plainText = rawPlainText.replace(/^[ \t]+|[ \t]+$/g, '');
   const segments = script === 'indopak' ? word.si || word.s : word.s;
   const hasActiveSegments = Boolean(
     activeSegmentIndices && activeSegmentIndices.length > 0
@@ -115,6 +123,9 @@ export function ArabicWord({
   return (
     <>
       {segments.map((seg, idx) => {
+        let segText = sanitizeInlineDisplay(seg[0]);
+        if (idx === 0) segText = segText.replace(/^[ \t]+/, '');
+        if (idx === segments.length - 1) segText = segText.replace(/[ \t]+$/, '');
         const isSegActive = hasActiveSegments && activeSegmentIndices!.includes(idx);
         const segRule = seg.length === 2 ? seg[1] : undefined;
         const tjClass = showTajweedColors && segRule ? `tj-${segRule}` : '';
@@ -143,7 +154,7 @@ export function ArabicWord({
                 : undefined
             }
           >
-            {seg[0]}
+            {segText}
           </span>
         );
       })}

@@ -67,7 +67,7 @@ export function WordInspectorDialog({
             dir="rtl"
             className={`${
               script === 'indopak' ? 'font-quran-indopak' : 'font-quran-uthmani'
-            } tajweed-active text-4xl leading-relaxed`}
+            } tajweed-active whitespace-pre text-4xl leading-relaxed`}
           >
             <ArabicWord word={word} script={script} showTajweedColors />
           </div>

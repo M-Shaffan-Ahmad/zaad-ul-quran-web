@@ -20,6 +20,7 @@ const NON_TIMED_DISPLAY_RULES = new Set([
 ]);
 
 const ARABIC_BASE_LETTER_RE = /[\u0621-\u063a\u0641-\u064a\u0671\u0679-\u06d3]/g;
+const ARABIC_LETTER_CHAR_RE = /^[\u0621-\u063a\u0641-\u064a\u0671\u0679-\u06d3]$/;
 const COMBINING_MARK_RE = /\p{Mn}/u;
 const FORMAT_CHAR_RE = /\p{Cf}/u;
 
@@ -38,6 +39,10 @@ const NON_CONNECTING_CHARS = new Set([
   'و',
   'ؤ',
   'ء',
+  'ة',
+  'ۃ',
+  'ى',
+  'ے',
 ]);
 
 const ALIF_FORMS = new Set(['ا', 'أ', 'إ', 'آ', 'ٱ']);
@@ -417,9 +422,11 @@ function lastBaseChar(text: string): string {
 }
 
 function canJoinClusters(left: string, right: string): boolean {
+  if (/\s$/.test(left) || /^\s/.test(right)) return false;
   const l = lastBaseChar(left);
   const r = firstBaseChar(right);
   if (!l || !r) return false;
+  if (!ARABIC_LETTER_CHAR_RE.test(l) || !ARABIC_LETTER_CHAR_RE.test(r)) return false;
   if (NON_CONNECTING_CHARS.has(l)) return false;
   if (r === 'ء') return false;
   if (l === 'ل' && ALIF_FORMS.has(r)) return false;
@@ -429,7 +436,9 @@ function canJoinClusters(left: string, right: string): boolean {
 export function splitArabicClusters(segmentText: string): string[] {
   const hasLeadingZwj = segmentText.startsWith('\u200D');
   const hasTrailingZwj = segmentText.endsWith('\u200D');
-  const core = segmentText.replace(/\u200D/g, '');
+  const core = segmentText
+    .replace(/[\u200D\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/\s*٦\s*\u08e2/g, ' \u08e2');
   if (!core) return [];
 
   const rawClusters: string[] = [];
@@ -742,7 +751,7 @@ export function buildWordZones(
   const totalVisualWeight = visualWeights.reduce((sum, w) => sum + w, 0) || 1;
 
   let fracAcc = 0;
-  return drafts.map((d, idx) => {
+  const zones = drafts.map((d, idx) => {
     const timingWeight = timingWeights[idx];
     const visualWeight = visualWeights[idx];
     const startFraction = fracAcc;
@@ -789,6 +798,16 @@ export function buildWordZones(
       hint: d.meta.hint,
     };
   });
+
+  if (zones.length > 0) {
+    zones[0].text = zones[0].text.replace(/^[ \t]+/, '');
+    zones[zones.length - 1].text = zones[zones.length - 1].text.replace(
+      /[ \t]+$/,
+      ''
+    );
+  }
+
+  return zones;
 }
 
 export function computePhoneticUnits(word: WordData): number {

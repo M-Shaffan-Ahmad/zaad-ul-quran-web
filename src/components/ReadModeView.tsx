@@ -584,7 +584,7 @@ export function ReadModeView({
                               ) : null}
                             </span>
                           ) : null}
-                          <span className="whitespace-nowrap">
+                          <span className="whitespace-pre">
                             <ArabicWord
                               word={word}
                               script={settings.script}
