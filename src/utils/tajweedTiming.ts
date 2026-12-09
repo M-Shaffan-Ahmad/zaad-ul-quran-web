@@ -334,6 +334,16 @@ function startsWithHalqi(text: string, isAlPrefixWord = false): boolean {
   return false;
 }
 
+export function sanitizeArabicDisplay(text: string): string {
+  return text
+    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/\s*[\u0660-\u0669\u06F0-\u06F9]+\s*\u08e2/g, ' \u08e2')
+    .replace(
+      /\u08e2(?:[ \t]*[\u0614\u0615\u0617\u06D6-\u06DC\u06E2\u08D7-\u08DF])+/g,
+      (match) => match.replace(/[ \t]+/g, '')
+    );
+}
+
 function getWordFirstClusterInfo(
   word: WordData,
   script: QuranScript
@@ -344,10 +354,9 @@ function getWordFirstClusterInfo(
         ? word.si
         : word.s
       : word.s;
-  const plain = (script === 'indopak' ? word.ti || word.t : word.t).replace(
-    /\u200D/g,
-    ''
-  );
+  const plain = sanitizeArabicDisplay(
+    script === 'indopak' ? word.ti || word.t : word.t
+  ).replace(/\u200D/g, '');
   const startsWithWasl =
     segs[0]?.[1] === 'ham_wasl' ||
     plain.startsWith('ٱ') ||
@@ -436,12 +445,11 @@ function canJoinClusters(left: string, right: string): boolean {
 export function splitArabicClusters(segmentText: string): string[] {
   const hasLeadingZwj = segmentText.startsWith('\u200D');
   const hasTrailingZwj = segmentText.endsWith('\u200D');
-  const core = segmentText
-    .replace(/[\u200D\u202A-\u202E\u2066-\u2069]/g, '')
-    .replace(/\s*٦\s*\u08e2/g, ' \u08e2');
+  const core = sanitizeArabicDisplay(segmentText).replace(/\u200D/g, '');
   if (!core) return [];
 
   const rawClusters: string[] = [];
+  let sawLeadingSpace = false;
   for (const ch of core) {
     const isExtension =
       ch === '\u0640' ||
@@ -451,6 +459,14 @@ export function splitArabicClusters(segmentText: string): string[] {
 
     if (isExtension && rawClusters.length > 0) {
       rawClusters[rawClusters.length - 1] += ch;
+    } else if (rawClusters.length === 0) {
+      if (ch.trim() === '') {
+        sawLeadingSpace = true;
+      } else if (ch === '\u08e2' || ch === '\u06dd') {
+        rawClusters.push((sawLeadingSpace ? ' ' : '') + ch);
+      } else if (!FORMAT_CHAR_RE.test(ch)) {
+        rawClusters.push(ch);
+      }
     } else if (ch.trim() !== '' && !FORMAT_CHAR_RE.test(ch)) {
       rawClusters.push(ch);
     }
@@ -523,21 +539,22 @@ export function buildWordZones(
 
   for (let idx = 0; idx < segments.length; idx += 1) {
     const [segText, segRule = null] = segments[idx];
+    const cleanSegText = sanitizeArabicDisplay(segText);
     const meta = getRuleZoneMeta(segRule);
 
     if (meta.isSilent || meta.isTajweedZone) {
       drafts.push({
         segmentIndices: [idx],
-        text: segText,
+        text: cleanSegText,
         rule: segRule,
         meta,
       });
     } else {
-      const clusters = splitArabicClusters(segText);
+      const clusters = splitArabicClusters(cleanSegText);
       if (clusters.length === 0) {
         drafts.push({
           segmentIndices: [idx],
-          text: segText,
+          text: cleanSegText,
           rule: segRule,
           meta,
         });

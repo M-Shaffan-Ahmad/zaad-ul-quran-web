@@ -28,7 +28,10 @@ import type {
   SurahData,
   WordData,
 } from '../types/quran';
-import { getTajweedMotionKind } from '../utils/tajweedTiming';
+import {
+  getTajweedMotionKind,
+  sanitizeArabicDisplay,
+} from '../utils/tajweedTiming';
 
 interface TajweedGlideViewProps {
   surah: SurahData;
@@ -291,7 +294,7 @@ function GlideLivePill({ script, subscribeLiveProgress }: GlideLivePillProps) {
               dir="rtl"
               className={`${quranFontClass} shrink-0 text-2xl leading-none text-[var(--text-primary)]`}
             >
-              {isIndopak ? word.ti || word.t : word.t}
+              {sanitizeArabicDisplay(isIndopak ? word.ti || word.t : word.t).trim()}
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1">
@@ -1417,7 +1420,9 @@ export function TajweedGlideView({
                               }`}
                             />
                             <span className={`${quranFontClass} text-lg`}>
-                              {isIndopak ? item.word.ti || item.word.t : item.word.t}
+                              {sanitizeArabicDisplay(
+                                isIndopak ? item.word.ti || item.word.t : item.word.t
+                              ).trim()}
                             </span>
                             <span className="text-[11px] text-[var(--text-secondary)]">
                               {primaryMissed ? (

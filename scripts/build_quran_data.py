@@ -379,6 +379,23 @@ def clean_whitespace(text: str | None) -> str:
 SUP_FOOTNOTE_RE = re.compile(r'<sup[^>]*>.*?</sup>', re.IGNORECASE | re.DOTALL)
 HTML_TAG_RE = re.compile(r'<[^>]+>')
 SPACE_BEFORE_PUNCT_RE = re.compile(r'\s+([,.;:!?])')
+BIDI_CONTROL_RE = re.compile(r'[\u202A-\u202E\u2066-\u2069]')
+DIGITS_BEFORE_DISPUTED_EOA_RE = re.compile(r'\s*[\u0660-\u0669\u06F0-\u06F9]+\s*\u08e2')
+DISPUTED_EOA_MARKS_RE = re.compile(
+    r'\u08e2(?:[ \t]*[\u0614\u0615\u0617\u06D6-\u06DC\u06E2\u08D7-\u08DF])+'
+)
+
+
+def sanitize_indopak_text(text: str) -> str:
+    """Strip stray bidi/digit artifacts and keep waqf marks directly attached to U+08E2."""
+    if not text:
+        return ''
+    text = BIDI_CONTROL_RE.sub('', text)
+    text = DIGITS_BEFORE_DISPUTED_EOA_RE.sub(' \u08e2', text)
+    text = DISPUTED_EOA_MARKS_RE.sub(lambda m: re.sub(r'[ \t]+', '', m.group(0)), text)
+    if '\u08e2' in text:
+        text = re.sub(r'[ \t]+$', '', text)
+    return text
 
 
 def clean_english_translation(raw: str | None) -> str:
@@ -602,8 +619,10 @@ def main() -> None:
                         i_segs = u_segs
                     else:
                         i_plain_raw, i_tj_raw = dk_i_entry
-                        i_plain = i_plain_raw or RULE_TAG_STRIP.sub('', i_tj_raw)
-                        i_native_clusters, _ = extract_clusters_and_rules(i_tj_raw)
+                        i_plain_clean = sanitize_indopak_text(i_plain_raw)
+                        i_tj_clean = sanitize_indopak_text(i_tj_raw)
+                        i_plain = i_plain_clean or RULE_TAG_STRIP.sub('', i_tj_clean)
+                        i_native_clusters, _ = extract_clusters_and_rules(i_tj_clean)
                         i_aligned = align_rules_onto_clusters(
                             qpc_clusters,
                             i_native_clusters,

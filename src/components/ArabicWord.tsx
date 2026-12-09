@@ -1,6 +1,7 @@
 import type { QuranScript, WordData } from '../types/quran';
 import {
   getTajweedMotionKind,
+  sanitizeArabicDisplay,
   type WordSegmentZone,
 } from '../utils/tajweedTiming';
 
@@ -102,12 +103,7 @@ export function ArabicWord({
     );
   }
 
-  const sanitizeInlineDisplay = (text: string) =>
-    text
-      .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
-      .replace(/\s*٦\s*\u08e2/g, ' \u08e2');
-
-  const rawPlainText = sanitizeInlineDisplay(
+  const rawPlainText = sanitizeArabicDisplay(
     script === 'indopak' ? word.ti || word.t : word.t
   );
   const plainText = rawPlainText.replace(/^[ \t]+|[ \t]+$/g, '');
@@ -123,7 +119,7 @@ export function ArabicWord({
   return (
     <>
       {segments.map((seg, idx) => {
-        let segText = sanitizeInlineDisplay(seg[0]);
+        let segText = sanitizeArabicDisplay(seg[0]);
         if (idx === 0) segText = segText.replace(/^[ \t]+/, '');
         if (idx === segments.length - 1) segText = segText.replace(/[ \t]+$/, '');
         const isSegActive = hasActiveSegments && activeSegmentIndices!.includes(idx);

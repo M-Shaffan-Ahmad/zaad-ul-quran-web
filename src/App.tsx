@@ -15,7 +15,7 @@ import { findGlossaryEntry, type GlossaryEntry } from './data/romanGlossary';
 import { getReciterById, type ReciterId } from './data/reciters';
 import type { SurahData, SurahMeta, WordData } from './types/quran';
 
-const DATA_VERSION = 'v9';
+const DATA_VERSION = 'v10';
 
 export function App() {
   const [surahs, setSurahs] = useState<SurahMeta[]>([]);
