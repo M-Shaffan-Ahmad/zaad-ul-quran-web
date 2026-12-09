@@ -1082,3 +1082,96 @@ export function computeCalibrationMultiplier(
   const raw = reciter.bismillahMs / elapsedMs;
   return Math.round(clamp(raw, 0.55, 1.5) * 100) / 100;
 }
+
+export type TajweedMotionKind =
+  | 'qalqalah'
+  | 'takhfeem'
+  | 'ghunnah'
+  | 'madd'
+  | 'izhar'
+  | null;
+
+export function getTajweedMotionKind(
+  rule: string | null | undefined
+): TajweedMotionKind {
+  switch (rule) {
+    case 'qalaqah':
+      return 'qalqalah';
+    case 'takhfeem':
+      return 'takhfeem';
+    case 'izhar_halqi':
+      return 'izhar';
+    case 'ghunnah':
+    case 'idgham_ghunnah':
+    case 'idgham_shafawi':
+    case 'ikhfa':
+    case 'ikhafa':
+    case 'ikhafa_shafawi':
+    case 'iqlab':
+      return 'ghunnah';
+    case 'madda_necessary':
+    case 'madda_obligatory_mottasel':
+    case 'madda_obligatory_monfasel':
+    case 'madda_permissible':
+    case 'madda_normal':
+      return 'madd';
+    default:
+      return null;
+  }
+}
+
+export interface ResolvedAudioZone {
+  zone: WordSegmentZone | null;
+  wordFraction: number;
+  zoneStartFrac: number;
+  zoneEndFrac: number;
+  zoneWallDurationMs: number;
+}
+
+export function resolveAudioZoneForWord(
+  entry: WordTimingEntry,
+  wordStartMs: number,
+  wordEndMs: number,
+  nowMs: number,
+  playbackRate: number
+): ResolvedAudioZone {
+  const audioSpanMs = Math.max(80, wordEndMs - wordStartMs);
+  const localElapsedMs = clamp(nowMs - wordStartMs, 0, audioSpanMs);
+  const wordFraction = Math.min(1, localElapsedMs / audioSpanMs);
+
+  let zone: WordSegmentZone | null = entry.zones[0] ?? null;
+  let zoneStartFrac = 0;
+  let zoneEndFrac = 1;
+
+  if (entry.zones.length > 1) {
+    const rawDurs = entry.zones.map((z) => (z.expectedMs > 0 ? z.expectedMs : 60));
+    const rawTotal = rawDurs.reduce((s, d) => s + d, 0) || 1;
+    let accFrac = 0;
+    for (let i = 0; i < entry.zones.length; i += 1) {
+      const z = entry.zones[i];
+      const nextAccFrac =
+        i === entry.zones.length - 1 ? 1 : accFrac + rawDurs[i] / rawTotal;
+      if (wordFraction <= nextAccFrac || i === entry.zones.length - 1) {
+        zone = z;
+        zoneStartFrac = accFrac;
+        zoneEndFrac = nextAccFrac;
+        break;
+      }
+      accFrac = nextAccFrac;
+    }
+  }
+
+  const safeRate = Math.max(0.55, playbackRate || 1);
+  const zoneSpanFrac = Math.max(0.05, zoneEndFrac - zoneStartFrac);
+  const zoneWallDurationMs = Math.round(
+    (entry.zones.length > 1 ? audioSpanMs * zoneSpanFrac : audioSpanMs) / safeRate
+  );
+
+  return {
+    zone,
+    wordFraction,
+    zoneStartFrac,
+    zoneEndFrac,
+    zoneWallDurationMs,
+  };
+}

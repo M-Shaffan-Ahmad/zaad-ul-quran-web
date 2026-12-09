@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import type { QuranScript, WordData, ZoneIssueKind } from '../types/quran';
 import {
   buildWordZones,
   getExpectedWordTiming,
+  getTajweedMotionKind,
   type WordSegmentZone,
 } from '../utils/tajweedTiming';
 
@@ -24,6 +25,7 @@ interface WordClusterDrillProps {
   reciter: ReciterInfo;
   paceMultiplier: number;
   showTajweedColors: boolean;
+  tajweedMotionEffects?: boolean;
 }
 
 interface ZoneDrillResult {
@@ -63,6 +65,7 @@ export function WordClusterDrill({
   reciter,
   paceMultiplier,
   showTajweedColors,
+  tajweedMotionEffects = true,
 }: WordClusterDrillProps) {
   const { expectedMs, maxPassMs } = useMemo(
     () => getExpectedWordTiming(word, prevWord, reciter, paceMultiplier),
@@ -649,74 +652,91 @@ export function WordClusterDrill({
           live?.mode === 'pacer' ? 'zuq-spotlight-ayah' : ''
         } mt-3 flex justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-4xl leading-relaxed sm:text-5xl`}
       >
-        <span
-          className={
-            !live?.isOverheld && activeZone?.rule === 'qalaqah'
+        {(() => {
+          const allowMotion = tajweedMotionEffects && !live?.isOverheld;
+          const wordMotionKind = allowMotion
+            ? getTajweedMotionKind(activeZone?.rule)
+            : null;
+          const wordMotionClass =
+            wordMotionKind === 'qalqalah'
               ? 'inline-block zuq-qalqalah-vibrate'
-              : !live?.isOverheld && activeZone?.rule === 'takhfeem'
+              : wordMotionKind === 'takhfeem'
                 ? 'inline-block zuq-takhfeem-swell'
-                : undefined
-          }
-        >
-          {zones.map((z) => {
-            const isActive = live?.zoneIndex === z.zoneIndex;
-            const isUnrecited =
-              live?.mode === 'pacer' && z.zoneIndex > live.zoneIndex;
-            const res = results[z.zoneIndex];
-            const tjClass = showTajweedColors && z.rule ? `tj-${z.rule}` : '';
-            const silentClass = z.isSilent && !isUnrecited ? 'opacity-45' : '';
-            const unrecitedClass = isUnrecited ? 'zuq-unrecited' : '';
+                : wordMotionKind === 'madd'
+                  ? 'inline-block zuq-madd-spread'
+                  : wordMotionKind === 'ghunnah'
+                    ? 'inline-block zuq-ghunnah-spread'
+                    : wordMotionKind === 'izhar'
+                      ? 'inline-block zuq-izhar-crisp'
+                      : undefined;
+          const wordHoldMs = Math.max(450, Math.min(2800, activeZone?.expectedMs ?? expectedMs));
+          const wordHoldStyle =
+            wordMotionKind === 'madd' || wordMotionKind === 'ghunnah'
+              ? ({ '--zuq-hold-ms': `${wordHoldMs}ms` } as CSSProperties)
+              : undefined;
 
-            let bgStyle: string | undefined;
-            if (isActive && live.mode !== 'pacer') {
-              bgStyle = live.isOverheld
-                ? 'var(--accent-rose-soft)'
-                : z.isTajweedZone || z.rule === 'takhfeem'
-                  ? `color-mix(in srgb, ${z.colorVar} 22%, transparent)`
-                  : 'var(--accent-gold-soft)';
-            } else if (res?.status === 'passed') {
-              bgStyle = 'var(--accent-emerald-soft)';
-            } else if (res?.status === 'overheld') {
-              bgStyle = 'var(--accent-rose-soft)';
-            } else if (res?.status === 'qalqalah_bounce') {
-              bgStyle = 'color-mix(in srgb, var(--tajweed-qalqalah) 18%, transparent)';
-            } else if (res?.status === 'rushed') {
-              bgStyle = 'var(--accent-amber-soft)';
-            }
-            const highlightClass = bgStyle ? 'rounded-sm' : '';
+          return (
+            <span className={wordMotionClass} style={wordHoldStyle}>
+              {zones.map((z) => {
+                const isActive = live?.zoneIndex === z.zoneIndex;
+                const isUnrecited =
+                  live?.mode === 'pacer' && z.zoneIndex > live.zoneIndex;
+                const res = results[z.zoneIndex];
+                const tjClass = showTajweedColors && z.rule ? `tj-${z.rule}` : '';
+                const silentClass =
+                  z.isSilent && !isUnrecited
+                    ? isActive
+                      ? 'opacity-25 transition-opacity duration-150'
+                      : 'opacity-45 transition-opacity duration-150'
+                    : '';
+                const unrecitedClass = isUnrecited ? 'zuq-unrecited' : '';
 
-            const isBounced =
-              isActive && live.qalqalahBounced && z.requiresBounce;
-            const isTakhfeem = isActive && !live?.isOverheld && z.rule === 'takhfeem';
-            const isQalqalah =
-              (isActive && !live?.isOverheld && z.rule === 'qalaqah') || isBounced;
-            const pronunciationClass = isTakhfeem
-              ? 'zuq-letter-takhfeem-active'
-              : isQalqalah
-                ? 'zuq-letter-qalqalah-active'
-                : '';
-
-            return (
-              <span
-                key={z.zoneKey}
-                className={
-                  [
-                    tjClass,
-                    silentClass,
-                    unrecitedClass,
-                    highlightClass,
-                    pronunciationClass,
-                  ]
-                    .filter(Boolean)
-                    .join(' ') || undefined
+                let bgStyle: string | undefined;
+                if (isActive && live.mode !== 'pacer' && !z.isSilent) {
+                  bgStyle = live.isOverheld
+                    ? 'var(--accent-rose-soft)'
+                    : z.isTajweedZone || z.rule === 'takhfeem'
+                      ? `color-mix(in srgb, ${z.colorVar} 22%, transparent)`
+                      : 'var(--accent-gold-soft)';
+                } else if (res?.status === 'passed') {
+                  bgStyle = 'var(--accent-emerald-soft)';
+                } else if (res?.status === 'overheld') {
+                  bgStyle = 'var(--accent-rose-soft)';
+                } else if (res?.status === 'qalqalah_bounce') {
+                  bgStyle = 'color-mix(in srgb, var(--tajweed-qalqalah) 18%, transparent)';
+                } else if (res?.status === 'rushed') {
+                  bgStyle = 'var(--accent-amber-soft)';
                 }
-                style={bgStyle ? { backgroundColor: bgStyle } : undefined}
-              >
-                {z.text}
-              </span>
-            );
-          })}
-        </span>
+                const highlightClass = bgStyle ? 'rounded-sm' : '';
+
+                const zMotion =
+                  allowMotion && isActive ? getTajweedMotionKind(z.rule) : null;
+                const pronunciationClass =
+                  zMotion === 'takhfeem' ? 'zuq-letter-takhfeem-active' : '';
+
+                return (
+                  <span
+                    key={z.zoneKey}
+                    className={
+                      [
+                        tjClass,
+                        silentClass,
+                        unrecitedClass,
+                        highlightClass,
+                        pronunciationClass,
+                      ]
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    }
+                    style={bgStyle ? { backgroundColor: bgStyle } : undefined}
+                  >
+                    {z.text}
+                  </span>
+                );
+              })}
+            </span>
+          );
+        })()}
       </div>
 
       {/* Full-Width Proportional Cluster Glide Rail */}

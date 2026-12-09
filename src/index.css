@@ -275,6 +275,12 @@ dialog.zuq-dialog[open]:where(:not([data-closing])) {
   -webkit-touch-callout: none;
 }
 
+@media (pointer: coarse), (max-width: 767px) {
+  .glide-text-surface {
+    touch-action: auto;
+  }
+}
+
 @keyframes zuq-qalqalah-pop {
   0% {
     transform: translateY(0) scale(1);
@@ -293,74 +299,98 @@ dialog.zuq-dialog[open]:where(:not([data-closing])) {
 
 @keyframes zuq-qalqalah-vibrate {
   0% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
-  18% {
-    transform: translate3d(0, -4px, 0) scale(1.14);
+  24% {
+    transform: translate3d(-5px, 0, 0);
   }
-  34% {
-    transform: translate3d(-2px, 2px, 0) scale(1.11);
+  54% {
+    transform: translate3d(5px, 0, 0);
   }
-  50% {
-    transform: translate3d(2px, -3px, 0) scale(1.12);
-  }
-  68% {
-    transform: translate3d(-1px, 1px, 0) scale(1.08);
-  }
-  84% {
-    transform: translate3d(1px, -1px, 0) scale(1.07);
+  78% {
+    transform: translate3d(-2px, 0, 0);
   }
   100% {
-    transform: translate3d(0, 0, 0) scale(1.06);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .zuq-qalqalah-vibrate {
-  animation: zuq-qalqalah-vibrate 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: zuq-qalqalah-vibrate 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes zuq-takhfeem-swell {
   0% {
     transform: scale(1, 1);
   }
-  50% {
-    transform: scale(1.11, 1.07);
-  }
   100% {
-    transform: scale(1.08, 1.04);
+    transform: scale(1.05, 1.03);
   }
 }
 
 .zuq-takhfeem-swell {
-  animation: zuq-takhfeem-swell 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: zuq-takhfeem-swell 220ms ease-out forwards;
+}
+
+@keyframes zuq-madd-spread {
+  0% {
+    transform: scale(1, 1);
+  }
+  100% {
+    transform: scale(1.08, 1.03);
+  }
+}
+
+.zuq-madd-spread {
+  animation: zuq-madd-spread var(--zuq-hold-ms, 1000ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes zuq-ghunnah-spread {
+  0% {
+    transform: scale(1, 1);
+  }
+  100% {
+    transform: scale(1.06, 1.03);
+  }
+}
+
+.zuq-ghunnah-spread {
+  animation: zuq-ghunnah-spread var(--zuq-hold-ms, 680ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Cursive-safe inline letter cues (paint-only: never add display/padding/margin/font-weight) */
 .zuq-letter-takhfeem-active {
-  -webkit-text-stroke: 0.032em currentColor;
+  -webkit-text-stroke: 0.038em currentColor;
   paint-order: stroke fill;
-  text-shadow:
-    0.025em 0 0 currentColor,
-    -0.025em 0 0 currentColor,
-    0 0.018em 0 currentColor,
-    0 0 10px color-mix(in srgb, var(--tajweed-takhfeem) 42%, transparent);
 }
 
-.zuq-letter-qalqalah-active {
-  text-shadow:
-    0 -3px 0 color-mix(in srgb, var(--tajweed-qalqalah) 45%, transparent),
-    0 3px 0 color-mix(in srgb, var(--tajweed-qalqalah) 28%, transparent),
-    0 0 12px color-mix(in srgb, var(--tajweed-qalqalah) 45%, transparent);
+@keyframes zuq-izhar-crisp {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  45% {
+    transform: translate3d(0, -2px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.zuq-izhar-crisp {
+  animation: zuq-izhar-crisp 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .zuq-qalqalah-pop {
+  .zuq-qalqalah-pop,
+  .zuq-qalqalah-vibrate,
+  .zuq-madd-spread,
+  .zuq-ghunnah-spread,
+  .zuq-izhar-crisp {
     animation: none;
   }
-  .zuq-qalqalah-vibrate,
   .zuq-takhfeem-swell {
     animation: none;
-    transform: scale(1.05);
+    transform: scale(1.04);
   }
 }
 

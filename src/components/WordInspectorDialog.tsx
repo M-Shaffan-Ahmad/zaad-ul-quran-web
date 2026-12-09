@@ -19,6 +19,7 @@ interface WordInspectorDialogProps {
   reciter: ReciterInfo;
   paceMultiplier: number;
   showTajweedColors: boolean;
+  tajweedMotionEffects?: boolean;
   playingKey: string | null;
   isLoadingAudio: boolean;
   onPlayWord: (audioUrl: string, startMs: number, endMs: number, wordKey: string) => void;
@@ -37,6 +38,7 @@ export function WordInspectorDialog({
   reciter,
   paceMultiplier,
   showTajweedColors,
+  tajweedMotionEffects = true,
   playingKey,
   isLoadingAudio,
   onPlayWord,
@@ -97,6 +99,7 @@ export function WordInspectorDialog({
           reciter={reciter}
           paceMultiplier={paceMultiplier}
           showTajweedColors={showTajweedColors}
+          tajweedMotionEffects={tajweedMotionEffects}
         />
 
         <div>

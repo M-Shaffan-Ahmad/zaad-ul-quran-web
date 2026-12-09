@@ -1,5 +1,8 @@
 import type { QuranScript, WordData } from '../types/quran';
-import type { WordSegmentZone } from '../utils/tajweedTiming';
+import {
+  getTajweedMotionKind,
+  type WordSegmentZone,
+} from '../utils/tajweedTiming';
 
 interface ArabicWordProps {
   word: WordData;
@@ -13,6 +16,18 @@ interface ArabicWordProps {
   highlightPronunciation?: boolean;
   dimUpcomingZones?: boolean;
   showActiveBg?: boolean;
+  suppressMotion?: boolean;
+}
+
+function getLetterMotionClass(
+  rule: string | null | undefined,
+  isEmphasized: boolean,
+  suppressMotion: boolean
+): string {
+  if (suppressMotion || !isEmphasized) return '';
+  return getTajweedMotionKind(rule) === 'takhfeem'
+    ? 'zuq-letter-takhfeem-active'
+    : '';
 }
 
 export function ArabicWord({
@@ -21,36 +36,43 @@ export function ArabicWord({
   showTajweedColors,
   zones,
   activeZoneIndex,
-  bounceZoneIndex,
+  bounceZoneIndex: _bounceZoneIndex,
   activeSegmentIndices,
   activeHighlightColor,
   highlightPronunciation = false,
   dimUpcomingZones = false,
   showActiveBg = true,
+  suppressMotion = false,
 }: ArabicWordProps) {
-  if (
-    zones &&
-    zones.length > 0 &&
-    activeZoneIndex !== null &&
-    activeZoneIndex !== undefined
-  ) {
+  if (zones && zones.length > 0) {
+    const hasActiveZone = activeZoneIndex !== null && activeZoneIndex !== undefined;
+
     return (
       <>
         {zones.map((z) => {
-          const isZoneActive = z.zoneIndex === activeZoneIndex;
-          const isBounced = z.zoneIndex === bounceZoneIndex;
-          const isUpcoming = dimUpcomingZones && z.zoneIndex > activeZoneIndex;
-          const isTakhfeem = isZoneActive && z.rule === 'takhfeem';
-          const isQalqalah = (isZoneActive && z.rule === 'qalaqah') || isBounced;
+          const isZoneActive = hasActiveZone && z.zoneIndex === activeZoneIndex;
+          const isUpcoming =
+            dimUpcomingZones && hasActiveZone && z.zoneIndex > activeZoneIndex;
+          const emphasizePronunciation = hasActiveZone
+            ? isZoneActive
+            : highlightPronunciation;
           const tjClass = showTajweedColors && z.rule ? `tj-${z.rule}` : '';
-          const silentClass = z.isSilent && !isUpcoming ? 'opacity-50' : '';
-          const upcomingClass = isUpcoming ? 'zuq-unrecited' : '';
-          const activeClass = isZoneActive && showActiveBg ? 'rounded-sm' : '';
-          const pronunciationClass = isTakhfeem
-            ? 'zuq-letter-takhfeem-active'
-            : isQalqalah
-              ? 'zuq-letter-qalqalah-active'
+          const silentClass =
+            z.isSilent && !isUpcoming
+              ? isZoneActive
+                ? 'opacity-25 transition-opacity duration-150'
+                : showTajweedColors || hasActiveZone
+                  ? 'opacity-50 transition-opacity duration-150'
+                  : ''
               : '';
+          const upcomingClass = isUpcoming ? 'zuq-unrecited' : '';
+          const activeClass =
+            isZoneActive && showActiveBg && !z.isSilent ? 'rounded-sm' : '';
+          const pronunciationClass = getLetterMotionClass(
+            z.rule,
+            emphasizePronunciation,
+            suppressMotion
+          );
           const className =
             [tjClass, silentClass, upcomingClass, activeClass, pronunciationClass]
               .filter(Boolean)
@@ -61,7 +83,7 @@ export function ArabicWord({
               key={z.zoneKey}
               className={className}
               style={
-                isZoneActive && showActiveBg
+                isZoneActive && showActiveBg && !z.isSilent
                   ? {
                       backgroundColor: activeHighlightColor
                         ? `color-mix(in srgb, ${activeHighlightColor} 22%, transparent)`
@@ -98,12 +120,11 @@ export function ArabicWord({
         const tjClass = showTajweedColors && segRule ? `tj-${segRule}` : '';
         const activeClass = isSegActive && showActiveBg ? 'rounded-sm' : '';
         const emphasizePronunciation = highlightPronunciation || isSegActive;
-        const pronunciationClass =
-          emphasizePronunciation && segRule === 'takhfeem'
-            ? 'zuq-letter-takhfeem-active'
-            : emphasizePronunciation && segRule === 'qalaqah'
-              ? 'zuq-letter-qalqalah-active'
-              : '';
+        const pronunciationClass = getLetterMotionClass(
+          segRule,
+          emphasizePronunciation,
+          suppressMotion
+        );
         const className =
           [tjClass, activeClass, pronunciationClass].filter(Boolean).join(' ') ||
           undefined;

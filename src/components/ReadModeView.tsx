@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -12,7 +12,10 @@ import {
 import { ArabicWord } from './ArabicWord';
 import { InlineGlossaryText } from './InlineGlossaryText';
 import { FEATURED_PORTIONS } from '../data/featuredPortions';
+import type { ReciterInfo } from '../data/reciters';
 import type { GlossaryEntry } from '../data/romanGlossary';
+import { useAudioLetterGuide } from '../hooks/useAudioLetterGuide';
+import type { AudioFrameSnapshot } from '../hooks/useQuranAudio';
 import type {
   AyahData,
   ProgressState,
@@ -21,16 +24,19 @@ import type {
   SurahData,
   WordData,
 } from '../types/quran';
+import { getTajweedMotionKind } from '../utils/tajweedTiming';
 
 interface ReadModeViewProps {
   surah: SurahData;
   initialPortionIndex?: number;
   settings: SettingsState;
+  activeReciter: ReciterInfo;
   progress: ProgressState;
   enMap: Record<string, string> | null;
   urMap: Record<string, string> | null;
   loadingEn: boolean;
   playingKey: string | null;
+  isPlayingPortion: boolean;
   activeWordKey: string | null;
   isLoadingAudio: boolean;
   audioError: string | null;
@@ -39,7 +45,14 @@ interface ReadModeViewProps {
   onTogglePortionComplete: (surahId: number, rukuNo: number, totalPortions: number) => void;
   onRecordReadPosition: (surahId: number, portionIndex: number, ayahNumber: number) => void;
   onPlayAyah: (audioUrl: string, surahId: number, ayah: AyahData) => void;
+  onPlayPortion: (
+    audioUrl: string,
+    surahId: number,
+    ayahs: AyahData[],
+    startIndex?: number
+  ) => void;
   onStopAudio: () => void;
+  subscribeAudioFrame?: (cb: (frame: AudioFrameSnapshot) => void) => () => void;
   onInspectWord: (word: WordData, ayahNumber: number) => void;
   onSelectGlossary: (entry: GlossaryEntry, matchedWord: string) => void;
   onJumpToTajweed: (portionIndex: number, ayahNumber?: number) => void;
@@ -55,11 +68,13 @@ export function ReadModeView({
   surah,
   initialPortionIndex = 0,
   settings,
+  activeReciter,
   progress,
   enMap,
   urMap,
   loadingEn,
   playingKey,
+  isPlayingPortion,
   activeWordKey,
   isLoadingAudio,
   audioError,
@@ -68,7 +83,9 @@ export function ReadModeView({
   onTogglePortionComplete,
   onRecordReadPosition,
   onPlayAyah,
+  onPlayPortion,
   onStopAudio,
+  subscribeAudioFrame,
   onInspectWord,
   onSelectGlossary,
   onJumpToTajweed,
@@ -77,6 +94,7 @@ export function ReadModeView({
     Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1))
   );
   const [expandedAltAyahs, setExpandedAltAyahs] = useState<Record<number, boolean>>({});
+  const [autoAdvance, setAutoAdvance] = useState(false);
 
   useEffect(() => {
     setActivePortionIdx(Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1)));
@@ -103,6 +121,44 @@ export function ReadModeView({
       )
     : surah.ayahs;
 
+  const {
+    timingsByAyah,
+    audioAyahNumber,
+    audioWordKey,
+    audioZoneIndex,
+    audioZoneDurationMs,
+    audioCurrentBeat,
+    audioTargetCounts,
+  } = useAudioLetterGuide({
+    surahId: surah.id,
+    ayahs: portionAyahs,
+    script: settings.script,
+    reciter: activeReciter,
+    paceMultiplier: settings.paceMultiplier,
+    subscribeAudioFrame,
+  });
+
+  const isPlayingCurrentPortion =
+    isPlayingPortion &&
+    portionAyahs.some((a) => playingKey === `ayah:${surah.id}:${a.n}`);
+
+  useEffect(() => {
+    if (!isPlayingPortion || !playingKey) return;
+    const prefix = `ayah:${surah.id}:`;
+    if (!playingKey.startsWith(prefix)) return;
+    const ayahNum = Number(playingKey.slice(prefix.length));
+    if (!Number.isFinite(ayahNum)) return;
+    const el = document.getElementById(`read-ayah-${surah.id}-${ayahNum}`);
+    if (!el) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({
+      behavior: prefersReduced ? 'auto' : 'smooth',
+      block: 'center',
+    });
+  }, [isPlayingPortion, playingKey, surah.id]);
+
   useEffect(() => {
     if (currentPortion) {
       onRecordReadPosition(surah.id, activePortionIdx, currentPortion.startAyah);
@@ -120,7 +176,7 @@ export function ReadModeView({
   const quranFontClass = isIndopak ? 'font-quran-indopak' : 'font-quran-uthmani';
 
   return (
-    <main className="mx-auto max-w-4xl space-y-5 px-4 py-5 pb-20">
+    <main className="mx-auto max-w-4xl space-y-5 px-4 py-5 pb-[max(5rem,calc(env(safe-area-inset-bottom)+2.5rem))]">
       {/* Script Switcher + Bismillah Banner */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-[var(--text-secondary)]">
@@ -227,14 +283,54 @@ export function ReadModeView({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onJumpToTajweed(activePortionIdx, currentPortion.startAyah)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
-            >
-              <Hand className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-              <span>Practice Tajweed</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  isPlayingCurrentPortion
+                    ? onStopAudio()
+                    : onPlayPortion(surah.audioUrl, surah.id, portionAyahs, 0)
+                }
+                disabled={portionAyahs.length === 0}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                  isPlayingCurrentPortion
+                    ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
+                    : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--accent-emerald)]'
+                }`}
+              >
+                {isPlayingCurrentPortion && isLoadingAudio ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isPlayingCurrentPortion ? (
+                  <Square className="h-3 w-3 fill-current" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+                )}
+                <span>{isPlayingCurrentPortion ? 'Stop Portion' : 'Play Portion'}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={autoAdvance}
+                onClick={() => setAutoAdvance((v) => !v)}
+                title="When enabled, pressing Listen on any ayah continues automatically through the rest of the portion"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                  autoAdvance
+                    ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span>Auto-next: {autoAdvance ? 'On' : 'Off'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onJumpToTajweed(activePortionIdx, currentPortion.startAyah)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
+              >
+                <Hand className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+                <span>Practice Tajweed</span>
+              </button>
+            </div>
           </div>
 
           {featuredInfo || currentPortion.summaryUr ? (
@@ -264,7 +360,7 @@ export function ReadModeView({
 
       {/* Ayah List */}
       <section className="space-y-4">
-        {portionAyahs.map((ayah) => {
+        {portionAyahs.map((ayah, ayahIdx) => {
           const ayahAudioKey = `ayah:${surah.id}:${ayah.n}`;
           const isPlayingThisAyah = playingKey === ayahAudioKey;
           const isAltExpanded = Boolean(expandedAltAyahs[ayah.n]);
@@ -275,7 +371,12 @@ export function ReadModeView({
           return (
             <article
               key={ayah.n}
-              className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs transition sm:p-6"
+              id={`read-ayah-${surah.id}-${ayah.n}`}
+              className={`rounded-3xl border bg-[var(--bg-surface)] p-4 shadow-xs transition sm:p-6 ${
+                isPlayingThisAyah
+                  ? 'border-[var(--accent-emerald)]/60'
+                  : 'border-[var(--border-subtle)]'
+              }`}
             >
               {/* Ayah Toolbar */}
               <div className="flex items-center justify-between gap-2 pb-3">
@@ -318,7 +419,9 @@ export function ReadModeView({
                     onClick={() =>
                       isPlayingThisAyah
                         ? onStopAudio()
-                        : onPlayAyah(surah.audioUrl, surah.id, ayah)
+                        : autoAdvance
+                          ? onPlayPortion(surah.audioUrl, surah.id, portionAyahs, ayahIdx)
+                          : onPlayAyah(surah.audioUrl, surah.id, ayah)
                     }
                     className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                       isPlayingThisAyah
@@ -351,12 +454,18 @@ export function ReadModeView({
               {/* Arabic Text (Tap any word to inspect WBW + Tajweed + Audio) */}
               {(() => {
                 const isSpotlightAyah =
-                  settings.spotlightReveal && isPlayingThisAyah;
+                  settings.spotlightReveal &&
+                  (isPlayingThisAyah || audioAyahNumber === ayah.n);
+                const resolvedActiveWordKey =
+                  audioAyahNumber === ayah.n && audioWordKey
+                    ? audioWordKey
+                    : activeWordKey;
                 const activeReadWordIndex =
-                  isPlayingThisAyah &&
-                  activeWordKey?.startsWith(`${surah.id}:${ayah.n}:`)
-                    ? Number(activeWordKey.split(':')[2]) || 0
+                  (isPlayingThisAyah || audioAyahNumber === ayah.n) &&
+                  resolvedActiveWordKey?.startsWith(`${surah.id}:${ayah.n}:`)
+                    ? Number(resolvedActiveWordKey.split(':')[2]) || 0
                     : 0;
+                const ayahEntries = timingsByAyah.get(ayah.n);
 
                 return (
                   <div
@@ -365,47 +474,128 @@ export function ReadModeView({
                       settings.showTajweedColors ? 'tajweed-active' : ''
                     } ${isSpotlightAyah ? 'zuq-spotlight-ayah' : ''} ${FONT_SIZE_CLASS[settings.fontScale]}`}
                   >
-                    {ayah.w.map((word) => {
-                      const wordKey = `${surah.id}:${ayah.n}:${word.i}`;
-                      const isHighlighted = activeWordKey === wordKey;
+                    {(ayahEntries ?? []).map((entry) => {
+                      const { word, wordKey, zones } = entry;
+                      const isHighlighted =
+                        audioWordKey === wordKey || activeWordKey === wordKey;
+                      const activeZoneIdx =
+                        audioWordKey === wordKey ? audioZoneIndex : null;
+                      const activeZoneObj =
+                        activeZoneIdx !== null ? zones[activeZoneIdx] : undefined;
                       const isWordUnrecited =
                         isSpotlightAyah && word.i > activeReadWordIndex;
-                      const segs =
-                        settings.script === 'indopak' ? word.si || word.s : word.s;
-                      const hasQalqalah =
-                        word.r.includes('qalaqah') ||
-                        segs.some((seg) => seg[1] === 'qalaqah');
-                      const hasTakhfeem = segs.some((seg) => seg[1] === 'takhfeem');
+                      const motionKind = isHighlighted
+                        ? getTajweedMotionKind(activeZoneObj?.rule)
+                        : null;
+                      const motionClass = !settings.tajweedMotionEffects
+                        ? ''
+                        : motionKind === 'qalqalah'
+                          ? 'zuq-qalqalah-vibrate'
+                          : motionKind === 'takhfeem'
+                            ? 'zuq-takhfeem-swell'
+                            : motionKind === 'madd'
+                              ? 'zuq-madd-spread'
+                              : motionKind === 'ghunnah'
+                                ? 'zuq-ghunnah-spread'
+                                : motionKind === 'izhar'
+                                  ? 'zuq-izhar-crisp'
+                                  : '';
+                      const holdMs = Math.max(
+                        420,
+                        Math.min(
+                          2800,
+                          audioZoneDurationMs || activeZoneObj?.expectedMs || 700
+                        )
+                      );
+                      const holdStyle =
+                        settings.tajweedMotionEffects &&
+                        (motionKind === 'madd' || motionKind === 'ghunnah')
+                          ? ({ '--zuq-hold-ms': `${holdMs}ms` } as CSSProperties)
+                          : undefined;
+
+                      let highlightBgClass = '';
+                      if (isHighlighted && !isSpotlightAyah) {
+                        if (motionKind === 'qalqalah') {
+                          highlightBgClass =
+                            'bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_16%,transparent)]';
+                        } else if (motionKind === 'takhfeem') {
+                          highlightBgClass =
+                            'bg-[color-mix(in_srgb,var(--tajweed-takhfeem)_16%,transparent)]';
+                        } else if (motionKind === 'madd') {
+                          highlightBgClass =
+                            'bg-[color-mix(in_srgb,var(--tajweed-madd-permissible)_14%,transparent)]';
+                        } else if (motionKind === 'ghunnah') {
+                          highlightBgClass =
+                            'bg-[color-mix(in_srgb,var(--tajweed-ghunnah)_14%,transparent)]';
+                        } else if (motionKind === 'izhar') {
+                          highlightBgClass =
+                            'bg-[color-mix(in_srgb,var(--tajweed-izhar)_14%,transparent)]';
+                        } else {
+                          highlightBgClass = 'bg-[var(--accent-emerald-soft)]';
+                        }
+                      }
 
                       return (
                         <button
                           key={word.i}
                           type="button"
                           onClick={() => onInspectWord(word, ayah.n)}
-                          className={`group inline-flex flex-col items-center rounded-xl px-1.5 py-0.5 transition ${
+                          style={holdStyle}
+                          className={`group relative inline-flex flex-col items-center rounded-xl px-1.5 py-0.5 transition-[background-color,transform] ${
                             isWordUnrecited ? 'zuq-unrecited ' : ''
                           }${
                             isHighlighted
-                              ? hasQalqalah
-                                ? isSpotlightAyah
-                                  ? 'zuq-qalqalah-vibrate'
-                                  : 'zuq-qalqalah-vibrate bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_16%,transparent)]'
-                                : hasTakhfeem
-                                  ? isSpotlightAyah
-                                    ? 'zuq-takhfeem-swell'
-                                    : 'zuq-takhfeem-swell bg-[color-mix(in_srgb,var(--tajweed-takhfeem)_16%,transparent)]'
-                                  : isSpotlightAyah
-                                    ? ''
-                                    : 'bg-[var(--accent-emerald-soft)]'
+                              ? `${motionClass} ${highlightBgClass}`.trim()
                               : 'hover:bg-[var(--bg-surface-muted)]'
                           }`}
                         >
-                          <span>
+                          {isHighlighted &&
+                          audioWordKey === wordKey &&
+                          audioTargetCounts >= 2 &&
+                          audioCurrentBeat > 0 ? (
+                            <span
+                              dir="ltr"
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -top-5 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/95 px-1.5 py-0.5 font-sans text-[10px] leading-none font-extrabold whitespace-nowrap shadow-xs"
+                              style={{
+                                color:
+                                  activeZoneObj?.colorVar ??
+                                  'var(--tajweed-madd-permissible)',
+                              }}
+                            >
+                              <span className="inline-flex items-center gap-0.5">
+                                {Array.from({ length: audioTargetCounts }, (_, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="h-1.5 w-1.5 rounded-full transition-opacity"
+                                    style={{
+                                      backgroundColor:
+                                        activeZoneObj?.colorVar ??
+                                        'var(--tajweed-madd-permissible)',
+                                      opacity: idx < audioCurrentBeat ? 1 : 0.25,
+                                    }}
+                                  />
+                                ))}
+                              </span>
+                              {audioTargetCounts >= 4 ? (
+                                <span className="tabular-nums">
+                                  {audioCurrentBeat}/{audioTargetCounts}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                          <span className="whitespace-nowrap">
                             <ArabicWord
                               word={word}
                               script={settings.script}
                               showTajweedColors={settings.showTajweedColors}
+                              zones={zones}
+                              activeZoneIndex={activeZoneIdx}
+                              activeHighlightColor={activeZoneObj?.colorVar}
                               highlightPronunciation={isHighlighted}
+                              dimUpcomingZones={isSpotlightAyah && isHighlighted}
+                              showActiveBg={false}
+                              suppressMotion={!settings.tajweedMotionEffects}
                             />
                           </span>
                           {settings.showWbwInline && word.ro ? (

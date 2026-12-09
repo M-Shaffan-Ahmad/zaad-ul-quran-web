@@ -84,6 +84,7 @@ const IDLE_LIVE_SNAPSHOT: LiveProgressSnapshot = {
 
 const MIN_SUBZONE_WORD_WIDTH_PX = 28;
 const QALQALAH_BOUNCE_PX = 11;
+const QALQALAH_BOUNCE_TOUCH_PX = 8;
 
 function triggerHaptic(pattern: number | number[]) {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -178,6 +179,7 @@ interface ActiveWordTrack {
   wordMinY: number;
   wordMaxY: number;
   wordBounced: boolean;
+  bounceThresholdPx: number;
   overheldHapticFired: boolean;
 }
 
@@ -189,6 +191,16 @@ interface PendingTextGesture {
   wordEl: HTMLElement | null;
   ayahEl: HTMLElement;
   locked: boolean;
+  allowGlide: boolean;
+}
+
+function isMobileOrTouchTextInput(e: ReactPointerEvent<HTMLElement>): boolean {
+  if (e.pointerType === 'touch') return true;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(pointer: coarse)').matches) return true;
+    if (window.matchMedia('(max-width: 767px)').matches) return true;
+  }
+  return false;
 }
 
 interface UseTajweedGlideOptions {
@@ -964,7 +976,12 @@ export function useTajweedGlide({
     (
       entry: WordTimingEntry,
       rowCenterY = 0,
-      options?: { usedSubZones?: boolean; initialZoneIndex?: number; clientY?: number }
+      options?: {
+        usedSubZones?: boolean;
+        initialZoneIndex?: number;
+        clientY?: number;
+        bounceThresholdPx?: number;
+      }
     ) => {
       const now = performance.now();
       const usedSubZones = Boolean(options?.usedSubZones);
@@ -991,6 +1008,7 @@ export function useTajweedGlide({
         wordMinY: initY,
         wordMaxY: initY,
         wordBounced: false,
+        bounceThresholdPx: options?.bounceThresholdPx ?? QALQALAH_BOUNCE_PX,
         overheldHapticFired: false,
       };
 
@@ -1064,7 +1082,7 @@ export function useTajweedGlide({
         track.wordMinY = Math.min(track.wordMinY, clientY);
         track.wordMaxY = Math.max(track.wordMaxY, clientY);
       }
-      if (track.wordMaxY - track.wordMinY >= QALQALAH_BOUNCE_PX) {
+      if (track.wordMaxY - track.wordMinY >= track.bounceThresholdPx) {
         track.wordBounced = true;
       }
 
@@ -1079,7 +1097,7 @@ export function useTajweedGlide({
 
         if (
           zone.requiresBounce &&
-          track.zoneMaxY[zIdx] - track.zoneMinY[zIdx] >= QALQALAH_BOUNCE_PX &&
+          track.zoneMaxY[zIdx] - track.zoneMinY[zIdx] >= track.bounceThresholdPx &&
           !track.zoneBounced.has(zIdx)
         ) {
           track.zoneBounced.add(zIdx);
@@ -1284,10 +1302,13 @@ export function useTajweedGlide({
         const initialZoneIndex = usedSubZones
           ? resolveSubZoneIndex(entry, rect, e.clientX)
           : 0;
+        const bounceThresholdPx =
+          e.pointerType === 'touch' ? QALQALAH_BOUNCE_TOUCH_PX : QALQALAH_BOUNCE_PX;
         beginWordTrack(entry, 0, {
           usedSubZones,
           initialZoneIndex,
           clientY: e.clientY,
+          bounceThresholdPx,
         });
       }
     },
@@ -1304,6 +1325,8 @@ export function useTajweedGlide({
       const current = activeTrackRef.current;
       const usedSubZones =
         entry.zones.length > 1 && rect.width >= MIN_SUBZONE_WORD_WIDTH_PX;
+      const bounceThresholdPx =
+        e.pointerType === 'touch' ? QALQALAH_BOUNCE_TOUCH_PX : QALQALAH_BOUNCE_PX;
 
       if (!current) {
         const initialZoneIndex = usedSubZones
@@ -1313,6 +1336,7 @@ export function useTajweedGlide({
           usedSubZones,
           initialZoneIndex,
           clientY: e.clientY,
+          bounceThresholdPx,
         });
         return;
       }
@@ -1386,6 +1410,7 @@ export function useTajweedGlide({
         usedSubZones,
         initialZoneIndex,
         clientY: e.clientY,
+        bounceThresholdPx,
       });
     },
     [
@@ -1436,6 +1461,7 @@ export function useTajweedGlide({
       wordEl,
       ayahEl: e.currentTarget,
       locked: false,
+      allowGlide: !isMobileOrTouchTextInput(e),
     };
   }, []);
 
@@ -1443,6 +1469,13 @@ export function useTajweedGlide({
     (e: ReactPointerEvent<HTMLElement>) => {
       const pending = textGestureRef.current;
       if (!pending || pending.pointerId !== e.pointerId) return;
+
+      if (!pending.allowGlide) {
+        if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) > 10) {
+          textGestureRef.current = null;
+        }
+        return;
+      }
 
       if (!pending.locked) {
         const dx = e.clientX - pending.startX;

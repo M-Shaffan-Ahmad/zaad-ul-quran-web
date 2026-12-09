@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: SettingsState = {
   fontScale: 'md',
   showTajweedColors: true,
   spotlightReveal: true,
+  tajweedMotionEffects: true,
   tajweedColors: {},
   showWbwInline: false,
   showUrduScript: false,
@@ -77,6 +78,7 @@ function loadSettings(): SettingsState {
       paceMultiplier,
       calibrated: typeof parsed.paceMultiplier === 'number' ? Boolean(parsed.calibrated) : false,
       spotlightReveal: parsed.spotlightReveal !== false,
+      tajweedMotionEffects: parsed.tajweedMotionEffects !== false,
       theme,
     };
   } catch {
@@ -149,6 +151,13 @@ export function useSettings() {
     setSettings((prev) => ({ ...prev, spotlightReveal: !prev.spotlightReveal }));
   }, []);
 
+  const toggleTajweedMotionEffects = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      tajweedMotionEffects: !prev.tajweedMotionEffects,
+    }));
+  }, []);
+
   const setTajweedColor = useCallback((key: TajweedColorKey, hex: string) => {
     setSettings((prev) => ({
       ...prev,
@@ -195,6 +204,7 @@ export function useSettings() {
     setFontScale,
     toggleTajweedColors,
     toggleSpotlightReveal,
+    toggleTajweedMotionEffects,
     setTajweedColor,
     applyTajweedPreset,
     resetTajweedColors,

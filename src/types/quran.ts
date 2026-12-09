@@ -155,6 +155,7 @@ export interface SettingsState {
   fontScale: FontScale;
   showTajweedColors: boolean;
   spotlightReveal: boolean;
+  tajweedMotionEffects: boolean;
   tajweedColors: Partial<Record<TajweedColorKey, string>>;
   showWbwInline: boolean;
   showUrduScript: boolean;

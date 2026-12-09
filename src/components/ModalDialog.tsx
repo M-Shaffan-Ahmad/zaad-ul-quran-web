@@ -173,7 +173,7 @@ export function ModalDialog({
       ) : null}
 
       <div
-        className={`max-h-[82vh] overflow-y-auto px-5 pb-6 ${
+        className={`max-h-[82vh] overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] ${
           hideDefaultHeader ? 'pt-3 sm:pt-5' : 'py-4'
         }`}
       >

@@ -59,6 +59,7 @@ export function App() {
     setFontScale,
     toggleTajweedColors,
     toggleSpotlightReveal,
+    toggleTajweedMotionEffects,
     setTajweedColor,
     applyTajweedPreset,
     resetTajweedColors,
@@ -78,11 +79,13 @@ export function App() {
 
   const {
     playingKey,
+    isPlayingPortion,
     activeWordKey,
     isLoading: isLoadingAudio,
     audioError,
     playWord,
     playAyah,
+    playPortion,
     stop: stopAudio,
     subscribeAudioFrame,
   } = useQuranAudio(settings.paceMultiplier);
@@ -261,11 +264,13 @@ export function App() {
           surah={activeSurahData}
           initialPortionIndex={initialPortionIndex}
           settings={settings}
+          activeReciter={activeReciter}
           progress={progress}
           enMap={enMap}
           urMap={urMap}
           loadingEn={loadingEn}
           playingKey={playingKey}
+          isPlayingPortion={isPlayingPortion}
           activeWordKey={activeWordKey}
           isLoadingAudio={isLoadingAudio}
           audioError={audioError ?? reciterError}
@@ -278,7 +283,9 @@ export function App() {
           onTogglePortionComplete={togglePortionComplete}
           onRecordReadPosition={recordReadPosition}
           onPlayAyah={playAyah}
+          onPlayPortion={playPortion}
           onStopAudio={stopAudio}
+          subscribeAudioFrame={subscribeAudioFrame}
           onInspectWord={(word, ayahNumber) => setInspectedWord({ word, ayahNumber })}
           onSelectGlossary={(entry, matchedWord) =>
             setGlossarySelection({ entry, matchedWord })
@@ -321,6 +328,7 @@ export function App() {
         onFontScaleChange={setFontScale}
         onToggleTajweedColors={toggleTajweedColors}
         onToggleSpotlightReveal={toggleSpotlightReveal}
+        onToggleTajweedMotionEffects={toggleTajweedMotionEffects}
         onSetTajweedColor={setTajweedColor}
         onApplyTajweedPreset={applyTajweedPreset}
         onResetTajweedColors={resetTajweedColors}
@@ -346,6 +354,7 @@ export function App() {
         reciter={activeReciter}
         paceMultiplier={settings.paceMultiplier}
         showTajweedColors={settings.showTajweedColors}
+        tajweedMotionEffects={settings.tajweedMotionEffects}
         playingKey={playingKey}
         isLoadingAudio={isLoadingAudio}
         onPlayWord={playWord}

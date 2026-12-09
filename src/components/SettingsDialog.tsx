@@ -22,6 +22,7 @@ interface SettingsDialogProps {
   onFontScaleChange: (scale: FontScale) => void;
   onToggleTajweedColors: () => void;
   onToggleSpotlightReveal: () => void;
+  onToggleTajweedMotionEffects: () => void;
   onSetTajweedColor: (key: TajweedColorKey, hex: string) => void;
   onApplyTajweedPreset: (colors: Partial<Record<TajweedColorKey, string>>) => void;
   onResetTajweedColors: () => void;
@@ -51,6 +52,7 @@ export function SettingsDialog({
   onFontScaleChange,
   onToggleTajweedColors,
   onToggleSpotlightReveal,
+  onToggleTajweedMotionEffects,
   onSetTajweedColor,
   onApplyTajweedPreset,
   onResetTajweedColors,
@@ -231,6 +233,13 @@ export function SettingsDialog({
             hint="Dim unrecited letters to grey and light up each Tajweed rule as recited"
             checked={settings.spotlightReveal}
             onToggle={onToggleSpotlightReveal}
+          />
+
+          <ToggleRow
+            label="Tajweed Letter Animations"
+            hint="Spread Madd/Ghunnah, bounce Qalqalah, bold Tafkheem & crisp Izhar cues"
+            checked={settings.tajweedMotionEffects}
+            onToggle={onToggleTajweedMotionEffects}
           />
 
           {settings.showTajweedColors ? (
