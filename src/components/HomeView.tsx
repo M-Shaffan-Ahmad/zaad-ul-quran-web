@@ -1,20 +1,25 @@
-import { useMemo, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   ArrowRight,
-  BookmarkCheck,
   BookOpenCheck,
   CheckCircle2,
   Download,
   Flame,
   Hand,
   Search,
-  Sparkles,
   Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
+import { HomeGlidePreview } from './HomeGlidePreview';
 import { ModalDialog } from './ModalDialog';
-import type { ProgressState, SavedWordItem, SurahMeta } from '../types/quran';
+import type { ProgressState, QuranScript, SavedWordItem, SurahMeta } from '../types/quran';
 
 type FilterKind = 'featured' | 'all' | 'juz_amma' | 'completed';
 
@@ -23,6 +28,7 @@ interface HomeViewProps {
   progress: ProgressState;
   shouldPromptBackup: boolean;
   isOffline: boolean;
+  script: QuranScript;
   onOpenSurah: (
     surahId: number,
     mode?: 'read' | 'tajweed',
@@ -30,6 +36,8 @@ interface HomeViewProps {
     ayahNumber?: number
   ) => void;
   onToggleSaveWord: (item: Omit<SavedWordItem, 'savedAt'>) => void;
+  wordBankOpen: boolean;
+  onWordBankOpenChange: (open: boolean) => void;
   onDismissBackupPrompt: () => void;
   onQuickExportBackup: () => void;
   onOpenBackupSettings: () => void;
@@ -40,44 +48,58 @@ export function HomeView({
   progress,
   shouldPromptBackup,
   isOffline,
+  script,
   onOpenSurah,
   onToggleSaveWord,
+  wordBankOpen,
+  onWordBankOpenChange,
   onDismissBackupPrompt,
   onQuickExportBackup,
   onOpenBackupSettings,
 }: HomeViewProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterKind>('featured');
-  const [wordBankOpen, setWordBankOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (
+        event.key !== '/' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        wordBankOpen
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, [wordBankOpen]);
 
   const stats = useMemo(() => {
-    const totalSurahs = surahs.length || 114;
     const completedSurahs = Object.keys(progress.completedSurahs).length;
     const completedPortions = Object.keys(progress.completedPortions).length;
     const totalPortions = surahs.reduce((sum, s) => sum + s.portionsCount, 0) || 558;
-    const featuredPortionsTotal = surahs
-      .filter((s) => s.featured)
-      .reduce((sum, s) => sum + s.portionsCount, 0);
-    const featuredPortionsDone = surahs
-      .filter((s) => s.featured)
-      .reduce((sum, s) => {
-        let done = 0;
-        for (let r = 1; r <= s.portionsCount; r += 1) {
-          if (progress.completedPortions[`${s.id}:${r}`]) done += 1;
-        }
-        return sum + done;
-      }, 0);
     const tajweedAyahsPracticed = Object.keys(progress.tajweedPracticedAyahs).length;
 
     return {
-      totalSurahs,
       completedSurahs,
       completedPortions,
       totalPortions,
-      featuredPortionsTotal,
-      featuredPortionsDone,
       tajweedAyahsPracticed,
-      pct: Math.round((completedPortions / totalPortions) * 100),
     };
   }, [progress, surahs]);
 
@@ -117,140 +139,111 @@ export function HomeView({
   }, [progress.savedWords]);
 
   const filterPills: { key: FilterKind; label: string }[] = [
-    { key: 'featured', label: 'Featured (43)' },
-    { key: 'all', label: 'All 114 Surahs' },
+    { key: 'featured', label: 'Featured' },
+    { key: 'all', label: 'All 114' },
     { key: 'juz_amma', label: 'Juz Amma' },
-    { key: 'completed', label: `Completed (${stats.completedSurahs})` },
+    { key: 'completed', label: `Completed${stats.completedSurahs ? ` (${stats.completedSurahs})` : ''}` },
   ];
+  const activeFilterIndex = filterPills.findIndex((pill) => pill.key === filter);
+  const hasCompletedPortion = stats.completedPortions > 0;
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-4 py-5 pb-14">
-      {/* Ramadan Progress Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs sm:p-6">
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-emerald-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent-emerald)]">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Roman Urdu + Thematic Portions + Silent Tajweed</span>
+    <main className="home-shell mx-auto max-w-5xl space-y-8 px-4 pb-14 sm:px-6">
+      <section aria-labelledby="home-hero-title" className="home-hero relative">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(400px,1fr)] lg:items-center lg:gap-12">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="text-[10px] font-bold tracking-[0.12em] text-[var(--accent-emerald)] uppercase opacity-[0.72]">
+                Roman Urdu · English · Silent Tajweed
               </div>
               {isOffline ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-amber)]/50 bg-[var(--accent-amber-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--accent-amber)]">
-                  <WifiOff className="h-3 w-3" />
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-amber)]">
+                  <WifiOff className="h-3.5 w-3.5" />
                   <span>Offline Mode</span>
                 </div>
               ) : null}
             </div>
-            <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-              Quran ko dil se samjho, sirf lafzon tak na ruko.
+            <h1 id="home-hero-title" className="hero-title mt-5 max-w-[15ch]">
+              A Quran translation you won’t skip.
             </h1>
-            <p className="max-w-xl text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
-              All 114 Surahs in verified Uthmani Arabic &amp; clean Roman Urdu, split into bite-sized
-              thematic portions with tap-for-meaning words and thumb-glide Tajweed coaching.
+            <p className="mt-5 max-w-lg text-sm leading-7 text-[var(--text-secondary)]">
+              Most people skip translations because they’re slow to read or hard to follow.
+              Understand every ayah in clean Roman Urdu or Saheeh International English—with
+              instant explanations for difficult words, short thematic portions, and Silent Glide
+              Tajweed.
             </p>
-          </div>
 
-          {/* Progress Ring Card */}
-          <div className="flex shrink-0 items-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3">
-            <div className="relative flex h-14 w-14 items-center justify-center">
-              <svg className="h-14 w-14 -rotate-90" viewBox="0 0 56 56">
-                <circle
-                  cx="28"
-                  cy="28"
-                  r="23"
-                  fill="none"
-                  stroke="var(--border-subtle)"
-                  strokeWidth="5"
-                />
-                <circle
-                  cx="28"
-                  cy="28"
-                  r="23"
-                  fill="none"
-                  stroke="var(--accent-emerald)"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 23}
-                  strokeDashoffset={
-                    2 * Math.PI * 23 * (1 - Math.min(1, stats.completedPortions / stats.totalPortions))
+            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
+              {lastReadSurah && progress.lastRead ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenSurah(
+                      lastReadSurah.id,
+                      'read',
+                      progress.lastRead?.portionIndex ?? 0,
+                      progress.lastRead?.ayahNumber
+                    )
                   }
-                />
-              </svg>
-              <span className="absolute text-xs font-extrabold text-[var(--text-primary)]">
-                {stats.pct}%
-              </span>
-            </div>
-            <div className="space-y-0.5 text-xs">
-              <div className="font-bold text-[var(--text-primary)]">
-                {stats.completedPortions} / {stats.totalPortions} Portions
-              </div>
-              <div className="text-[var(--text-secondary)]">
-                {stats.completedSurahs} Surahs · {stats.tajweedAyahsPracticed} Tajweed ayahs
-              </div>
-              <div className="inline-flex items-center gap-1 pt-0.5 font-semibold text-[var(--accent-gold)]">
-                <Flame className="h-3.5 w-3.5" />
-                <span>{progress.streakDays} day streak</span>
-              </div>
+                  className="hero-primary-action inline-flex items-center gap-2 rounded-full bg-[var(--accent-emerald)] px-5 py-3 text-sm font-bold text-[var(--accent-emerald-fg)] transition-opacity hover:opacity-95"
+                >
+                  <BookOpenCheck className="h-4 w-4" />
+                  <span>Continue {lastReadSurah.nameSimple}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenSurah(67, 'read', 0)}
+                  className="hero-primary-action inline-flex items-center gap-2 rounded-full bg-[var(--accent-emerald)] px-5 py-3 text-sm font-bold text-[var(--accent-emerald-fg)] transition-opacity hover:opacity-95"
+                >
+                  <BookOpenCheck className="h-4 w-4" />
+                  <span>Start with Al-Mulk</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  lastReadSurah && progress.lastRead
+                    ? onOpenSurah(
+                        lastReadSurah.id,
+                        'tajweed',
+                        progress.lastRead.portionIndex,
+                        progress.lastRead.ayahNumber
+                      )
+                    : onOpenSurah(94, 'tajweed', 0, 5)
+                }
+                className="inline-flex items-center gap-2 rounded-lg px-1 py-3 text-sm font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--accent-emerald)]"
+              >
+                <Hand className="h-4 w-4" />
+                <span>Try Silent Glide</span>
+              </button>
             </div>
           </div>
-        </div>
 
-        {/* Quick Resume / Action Bar */}
-        <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-subtle)] pt-4">
-          {lastReadSurah && progress.lastRead ? (
-            <button
-              type="button"
-              onClick={() =>
-                onOpenSurah(
-                  lastReadSurah.id,
-                  'read',
-                  progress.lastRead?.portionIndex ?? 0,
-                  progress.lastRead?.ayahNumber
-                )
-              }
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-4 py-2.5 text-xs font-bold text-[var(--accent-emerald-fg)] shadow-xs transition hover:opacity-95"
-            >
-              <BookOpenCheck className="h-4 w-4" />
-              <span>
-                Continue {lastReadSurah.nameSimple} (Ayah {progress.lastRead.ayahNumber})
-              </span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onOpenSurah(67, 'read', 0)}
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-4 py-2.5 text-xs font-bold text-[var(--accent-emerald-fg)] shadow-xs transition hover:opacity-95"
-            >
-              <BookOpenCheck className="h-4 w-4" />
-              <span>Start Tonight: Surah Al-Mulk</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onOpenSurah(lastReadSurah?.id ?? 1, 'tajweed', 0)}
-            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-          >
-            <Hand className="h-4 w-4 text-[var(--accent-emerald)]" />
-            <span>Try Silent Tajweed Glide</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setWordBankOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
-          >
-            <BookmarkCheck className="h-4 w-4 text-[var(--accent-emerald)]" />
-            <span>{savedWordsList.length} words saved</span>
-          </button>
-
-          <span className="ml-auto text-[11px] font-medium text-[var(--text-muted)]">
-            Featured Pack: {stats.featuredPortionsDone}/{stats.featuredPortionsTotal} portions read
-          </span>
+          <HomeGlidePreview
+            script={script}
+            onOpenFullPractice={() => onOpenSurah(94, 'tajweed', 0, 5)}
+          />
         </div>
       </section>
+
+      {hasCompletedPortion ? (
+        <section
+          aria-label="Your reading journey"
+          className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-[var(--border-subtle)]/70 py-3 text-[11px] font-medium text-[var(--text-secondary)]"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-gold)]">
+            <Flame className="h-3.5 w-3.5" />
+            {progress.streakDays} day streak
+          </span>
+          <span>{stats.completedPortions} / {stats.totalPortions} portions read</span>
+          <span>{stats.completedSurahs} Surahs completed</span>
+          <span>{stats.tajweedAyahsPracticed} Tajweed ayahs practiced</span>
+        </section>
+      ) : null}
 
       {shouldPromptBackup ? (
         <section
@@ -295,7 +288,7 @@ export function HomeView({
 
       <ModalDialog
         open={wordBankOpen}
-        onClose={() => setWordBankOpen(false)}
+        onClose={() => onWordBankOpenChange(false)}
         title="My Saved Word Bank"
         subtitle={`${savedWordsList.length} Quranic ${savedWordsList.length === 1 ? 'word' : 'words'} bookmarked`}
       >
@@ -339,32 +332,44 @@ export function HomeView({
         )}
       </ModalDialog>
 
-      {/* Search & Filter */}
-      <section className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
+      <section id="surah-library" aria-label="Surah library" className="scroll-mt-24 space-y-4">
+        <div className="surah-toolbar flex flex-col rounded-[18px] p-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
+              ref={searchInputRef}
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search Surah by name, meaning, or number (e.g. Mulk, Kahf, 36)..."
-              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 pr-4 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-emerald)] focus:outline-none sm:text-sm"
+              placeholder="Search Surah, meaning, or #..."
+              aria-label="Search Surahs"
+              className="h-11 w-full rounded-xl border border-transparent bg-transparent py-2.5 pr-10 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-sm"
             />
+            <kbd className="pointer-events-none absolute top-1/2 right-3 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-1 font-sans text-[10px] font-semibold text-[var(--text-muted)]" aria-hidden="true">
+              /
+            </kbd>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <span className="surah-toolbar-divider hidden sm:block" aria-hidden="true" />
+          <div className="relative mt-1 flex w-full rounded-xl bg-[var(--bg-surface-muted)]/65 p-1 sm:mt-0 sm:w-auto sm:min-w-[350px]" role="group" aria-label="Filter Surahs">
+            <div className="pointer-events-none absolute inset-1" aria-hidden="true">
+              <span
+                className="home-filter-indicator block h-full w-1/4 rounded-lg bg-[var(--accent-emerald)]"
+                style={{ transform: `translate3d(${activeFilterIndex * 100}%, 0, 0)` }}
+              />
+            </div>
             {filterPills.map((pill) => {
               const active = filter === pill.key;
               return (
                 <button
                   key={pill.key}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setFilter(pill.key)}
-                  className={`rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  className={`relative z-[1] flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                     active
-                      ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                      : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'text-[var(--accent-emerald-fg)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {pill.label}
@@ -381,17 +386,23 @@ export function HomeView({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {filteredSurahs.map((surah) => {
+            {filteredSurahs.map((surah, index) => {
               const donePortions = surahDonePortions[surah.id] ?? 0;
               const isComplete = Boolean(progress.completedSurahs[surah.id]);
               const pct =
                 surah.portionsCount > 0
                   ? Math.round((donePortions / surah.portionsCount) * 100)
                   : 0;
+              const distinction =
+                surah.id === 67
+                  ? 'Sunnah tonight'
+                  : surah.id === 18
+                    ? 'Friday Sunnah'
+                    : null;
 
               return (
                 <button
-                  key={surah.id}
+                  key={`${filter}:${surah.id}`}
                   type="button"
                   onClick={() => {
                     if (progress.lastRead?.surahId === surah.id) {
@@ -405,27 +416,32 @@ export function HomeView({
                       onOpenSurah(surah.id, 'read', 0);
                     }
                   }}
-                  className="group flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-left transition hover:border-[var(--accent-emerald)] hover:shadow-sm"
+                  className={`surah-card group flex flex-col justify-between p-[18px] text-left ${
+                    index < 8 ? 'surah-card-enter' : ''
+                  }`}
+                  style={{ '--i': Math.min(index, 7) } as CSSProperties}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
+                  <div className="flex w-full items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       <span
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${
+                        className={`surah-number-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border text-xs font-extrabold ${
                           isComplete
-                            ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                            : 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
+                            ? 'border-transparent bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
+                            : 'border-transparent bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
                         }`}
                       >
-                        {isComplete ? <CheckCircle2 className="h-4 w-4" /> : surah.id}
+                        <span className="surah-number-value">
+                          {isComplete ? <CheckCircle2 className="h-4 w-4" /> : surah.id}
+                        </span>
                       </span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-sm font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-emerald)]">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <h2 className="text-sm font-bold text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-emerald)]">
                             {surah.nameSimple}
                           </h2>
-                          {surah.featured ? (
-                            <span className="rounded-full bg-[var(--accent-gold-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-gold)]">
-                              Portions + Meanings
+                          {distinction ? (
+                            <span className="text-[9px] font-bold tracking-[0.1em] text-[var(--accent-gold)] uppercase">
+                              {distinction}
                             </span>
                           ) : null}
                         </div>
@@ -437,22 +453,31 @@ export function HomeView({
                       </div>
                     </div>
 
-                    <span className="font-quran shrink-0 text-xl text-[var(--text-primary)]">
+                    <span dir="rtl" lang="ar" className="surah-arabic-name font-surah shrink-0">
                       {surah.nameArabic}
                     </span>
                   </div>
 
-                  <div className="mt-3 flex items-center gap-2.5">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-surface-muted)]">
+                  {donePortions > 0 ? (
+                    <div className="mt-4 flex items-center gap-2.5">
                       <div
-                        className="h-full rounded-full bg-[var(--accent-emerald)] transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
+                        className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-surface-muted)]"
+                        role="progressbar"
+                        aria-label={`${surah.nameSimple} portions completed`}
+                        aria-valuemin={0}
+                        aria-valuemax={surah.portionsCount}
+                        aria-valuenow={donePortions}
+                      >
+                        <div
+                          className="h-full w-full origin-left rounded-full bg-[var(--accent-emerald)]"
+                          style={{ transform: `scaleX(${pct / 100})` }}
+                        />
+                      </div>
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                        {donePortions}/{surah.portionsCount}
+                      </span>
                     </div>
-                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                      {donePortions}/{surah.portionsCount}
-                    </span>
-                  </div>
+                  ) : null}
                 </button>
               );
             })}

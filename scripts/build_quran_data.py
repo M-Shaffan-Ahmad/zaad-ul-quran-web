@@ -26,6 +26,24 @@ OUT_TRANS_UR = OUT_DATA / 'trans' / 'ur'
 OUT_FONTS = OUT_ROOT / 'fonts'
 
 FEATURED_SURAHS = {1, 18, 36, 55, 56, 67, *range(78, 115)}
+SURAH_NAME_ARABIC_OVERRIDES = {82: 'الانفطار'}
+AYAH_ROMAN_OVERRIDES = {
+    (36, 3): 'Bilaa-shuba tu yaqiinan bheje huay logon mein se hai.',
+    (36, 12): "Be shak ham hii murdon ko zinda karte hain aur ham likh rahe hain jo 'amal unhon ne aage bheje aur un ke chhore huay nishaan bhii aur jo bhii chiiz hai ham ne usse ek waazeh kitaab mein zabt kar rakhaa hai.",
+    (36, 14): 'Jab ham ne un kii taraf do (paighambar) bheje to unhon ne un donon ko jhutlaa diyaa, phir ham ne teesre ke saath taqwiyat dii to unhon ne kahaa be shak ham tumhaarii taraf bheje huay hain.',
+    (36, 16): 'Unhon ne kahaa hamaaraa rab jaantaa hai ke yaqeenan ham tumhaarii taraf zaruur bheje huay hain.',
+    (36, 19): 'Unhon ne kahaa tumhaarii nuhuusat tumhaare saath hai. Kya agar tumhen naseehat kii jaye, balke tum had se barhne waale log ho.',
+    (36, 29): 'Wo nahin thii magar ek hii cheekh, pas achaanak wo bujhe huay thay.',
+}
+WBW_ROMAN_OVERRIDES = {
+    (36, 12, 4): 'Murdon ko',
+    (36, 14, 7): 'Teesre ke saath',
+    (36, 16, 6): 'Yaqeenan bheje huay hain',
+    (36, 19, 5): 'Tumhen naseehat kii jaye',
+    (36, 29, 4): 'Ek cheekh',
+    (94, 5, 2): 'Ke saath',
+    (94, 5, 3): 'Tangii / mushkil',
+}
 
 ARABIC_LETTER_PATTERN = re.compile(r'[\u0621-\u063a\u0641-\u064a\u0671\u0679-\u06d3]')
 RULE_TAG_STRIP = re.compile(r'</?rule[^>]*>')
@@ -578,6 +596,7 @@ def main() -> None:
             for ayah_no in range(1, int(verses_count) + 1):
                 total_ayahs += 1
                 ro_text, ur_text = ayah_trans.get((surah_id, ayah_no), ('', ''))
+                ro_text = AYAH_ROMAN_OVERRIDES.get((surah_id, ayah_no), ro_text)
                 en_text = ayah_en.get((surah_id, ayah_no), '')
                 if not ro_text:
                     empty_ro_count += 1
@@ -669,6 +688,7 @@ def main() -> None:
                         iqlab_word_count += 1
 
                     wbw_ro, wbw_en, _ = wbw_map.get((surah_id, ayah_no, word_no), ('', '', ''))
+                    wbw_ro = WBW_ROMAN_OVERRIDES.get((surah_id, ayah_no, word_no), wbw_ro)
                     start_ms, end_ms = word_timings.get(word_no, (-1, -1))
 
                     spoken_entries.append(
@@ -727,7 +747,7 @@ def main() -> None:
             surah_meta = {
                 'id': surah_id,
                 'nameSimple': name_simple,
-                'nameArabic': name_arabic,
+                'nameArabic': SURAH_NAME_ARABIC_OVERRIDES.get(surah_id, name_arabic),
                 'translationName': trans_name,
                 'revelationPlace': rev_place,
                 'versesCount': int(verses_count),

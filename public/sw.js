@@ -8,7 +8,7 @@ const PRECACHE_URLS = [
   '/icons/icon.svg',
   '/fonts/DigitalKhattIndoPak.otf',
   '/fonts/DigitalKhattQuranicV1.otf',
-  '/data/surahs.json?v11',
+  '/data/surahs.json?v14',
 ];
 
 self.addEventListener('install', (event) => {

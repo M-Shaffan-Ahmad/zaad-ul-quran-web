@@ -28,7 +28,7 @@ import {
   updateDocumentMeta,
 } from './utils/router';
 
-const DATA_VERSION = 'v11';
+const DATA_VERSION = 'v14';
 
 export function App() {
   const initialRoute = useMemo(
@@ -66,6 +66,7 @@ export function App() {
   const surahCacheRef = useRef<Map<string, SurahData>>(new Map());
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [wordBankOpen, setWordBankOpen] = useState(false);
   const [inspectedWord, setInspectedWord] = useState<{
     word: WordData;
     ayahNumber: number;
@@ -354,6 +355,7 @@ export function App() {
     ) => {
       stopAudio();
       pendingAyahRouteRef.current = null;
+      setWordBankOpen(false);
       setSelectedSurahId(surahId);
       setActiveTab(mode);
       setInitialPortionIndex(portionIndex);
@@ -399,12 +401,21 @@ export function App() {
   const handleBackHome = useCallback(() => {
     stopAudio();
     pendingAyahRouteRef.current = null;
+    setWordBankOpen(false);
     setSelectedSurahId(null);
     setFocusAyahNumber(null);
     setInitialPortionIndex(0);
     pushRoute('/');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [stopAudio]);
+
+  const handleHomeSectionNavigation = useCallback((sectionId: string) => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(sectionId)?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }, []);
 
   const handleJumpToTajweed = useCallback(
     (portionIndex: number, ayahNumber?: number) => {
@@ -630,6 +641,10 @@ export function App() {
         onBackHome={handleBackHome}
         onTabChange={handleTabChange}
         onOpenSettings={() => setSettingsOpen(true)}
+        onBrowseSurahs={() => handleHomeSectionNavigation('surah-library')}
+        onPreviewGlide={() => handleHomeSectionNavigation('silent-glide-preview')}
+        onOpenWordBank={() => setWordBankOpen(true)}
+        savedWordsCount={Object.keys(progress.savedWords).length}
       />
 
       {indexError ? (
@@ -642,8 +657,11 @@ export function App() {
           progress={progress}
           shouldPromptBackup={shouldPromptBackup}
           isOffline={isOffline}
+          script={settings.script}
           onOpenSurah={handleOpenSurah}
           onToggleSaveWord={toggleSavedWord}
+          wordBankOpen={wordBankOpen}
+          onWordBankOpenChange={setWordBankOpen}
           onDismissBackupPrompt={dismissBackupPrompt}
           onQuickExportBackup={handleExportBackup}
           onOpenBackupSettings={() => setSettingsOpen(true)}

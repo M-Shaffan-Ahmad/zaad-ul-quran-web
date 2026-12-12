@@ -225,9 +225,10 @@ function GlideLivePill({ script, subscribeLiveProgress }: GlideLivePillProps) {
         return;
       }
 
-      const pct = Math.min(100, Math.round(next.progressRatio * 100));
+      const progressRatio = Math.min(1, Math.max(0, next.progressRatio));
+      const pct = Math.round(progressRatio * 100);
       if (barRef.current) {
-        barRef.current.style.width = `${pct}%`;
+        barRef.current.style.transform = `scaleX(${progressRatio})`;
       }
       if (pctRef.current) {
         pctRef.current.textContent = `${pct}%`;
@@ -439,7 +440,7 @@ function GlideLivePill({ script, subscribeLiveProgress }: GlideLivePillProps) {
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface-muted)]">
           <div
             ref={barRef}
-            className={`h-full rounded-full transition-colors ${
+            className={`h-full w-full origin-left rounded-full transition-colors will-change-transform ${
               isOverheld
                 ? 'bg-[var(--accent-rose)]'
                 : isQalqalahActive
@@ -450,7 +451,7 @@ function GlideLivePill({ script, subscribeLiveProgress }: GlideLivePillProps) {
                       ? 'bg-[var(--accent-emerald)]'
                       : 'bg-[var(--accent-amber)]'
             }`}
-            style={{ width: `${pct}%` }}
+            style={{ transform: `scaleX(${Math.min(1, Math.max(0, snap.progressRatio))})` }}
           />
         </div>
       </div>
@@ -788,15 +789,15 @@ export function TajweedGlideView({
       ) {
         const prevEl = railFillRefs.current.get(lastFilledKeyRef.current);
         if (prevEl) {
-          prevEl.style.width = '0%';
+          prevEl.style.transform = 'scaleX(0)';
         }
         lastFilledKeyRef.current = null;
       }
       if (next.active && next.wordKey) {
         const el = railFillRefs.current.get(next.wordKey);
         if (el) {
-          const pct = Math.min(100, Math.max(0, Math.round(next.progressRatio * 100)));
-          el.style.width = `${pct}%`;
+          const progressRatio = Math.min(1, Math.max(0, next.progressRatio));
+          el.style.transform = `scaleX(${progressRatio})`;
           lastFilledKeyRef.current = next.wordKey;
         }
       }
@@ -1451,8 +1452,8 @@ export function TajweedGlideView({
                       }
                     }}
                     aria-hidden="true"
-                    style={{ width: '0%' }}
-                    className={`pointer-events-none absolute inset-y-0 right-0 z-0 transition-colors ${liveFillBgClass}`}
+                    style={{ transform: 'scaleX(0)' }}
+                    className={`pointer-events-none absolute inset-y-0 right-0 z-0 w-full origin-right transition-colors will-change-transform ${liveFillBgClass}`}
                   />
                 ) : wordResult?.status === 'clean' ? (
                   <span
@@ -1511,16 +1512,16 @@ export function TajweedGlideView({
                           {hasSemanticColor ? (
                             <span
                               style={{ backgroundColor: z.colorVar }}
-                              className={`rounded-full transition-all ${
+                              className={`h-2 w-2 rounded-full transition-[transform,opacity] ${
                                 isZonePop || isZoneQalqalah
                                   ? 'zuq-qalqalah-vibrate '
                                   : ''
                               }${
                                 isZoneActive
-                                  ? 'h-2.5 w-2.5 ring-1 ring-white/85'
+                                  ? 'scale-125 ring-1 ring-white/85'
                                   : isShadowGhostZone
-                                    ? 'h-2 w-2 ring-1 ring-[var(--accent-gold)]'
-                                    : 'h-1.5 w-1.5 opacity-85'
+                                    ? 'ring-1 ring-[var(--accent-gold)]'
+                                    : 'scale-75 opacity-85'
                               }`}
                             />
                           ) : null}
@@ -1543,10 +1544,10 @@ export function TajweedGlideView({
                   <span
                     aria-hidden="true"
                     style={{ backgroundColor: profile.cueColorVar }}
-                    className={`pointer-events-none absolute top-1 left-1/2 z-10 -translate-x-1/2 rounded-full transition-all ${
+                    className={`pointer-events-none absolute top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-full transition-[transform,opacity] ${
                       isGlideActive || isGuideActive || isAudioActive
-                        ? 'h-2.5 w-2.5 ring-1 ring-white/85'
-                        : 'h-1.5 w-1.5 opacity-85'
+                        ? 'scale-125 ring-1 ring-white/85'
+                        : 'scale-75 opacity-85'
                     }`}
                   />
                 ) : null}
