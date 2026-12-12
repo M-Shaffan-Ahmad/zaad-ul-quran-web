@@ -6,3 +6,7 @@ font-archives
 *.local
 .env
 .env.*
+__pycache__/
+*.py[cod]
+/.chrome-check-profile/
+/.chrome-glossary-check/
