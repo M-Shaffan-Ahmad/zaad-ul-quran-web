@@ -162,4 +162,12 @@ export interface SettingsState {
   reciterId: ReciterId;
   paceMultiplier: number;
   calibrated: boolean;
+  hapticsEnabled: boolean;
+  calibrationDismissed: boolean;
+}
+
+export interface AnonProfile {
+  id: string;
+  createdAt: number;
+  backupDismissedAt?: number;
 }

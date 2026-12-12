@@ -1,8 +1,21 @@
-import { Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  HardDrive,
+  Loader2,
+  Monitor,
+  Moon,
+  RotateCcw,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { RECITERS, type ReciterId } from '../data/reciters';
 import { TAJWEED_COLOR_CONTROLS, TAJWEED_COLOR_PRESETS } from '../data/tajweedRules';
 import type {
+  AnonProfile,
   FontScale,
   PrimaryTranslation,
   QuranScript,
@@ -10,6 +23,12 @@ import type {
   TajweedColorKey,
   ThemeMode,
 } from '../types/quran';
+import {
+  clearOfflineDataCache,
+  downloadFeaturedPack,
+  getOfflineCacheStatus,
+  type OfflineCacheStatus,
+} from '../utils/offlineCache';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -29,6 +48,12 @@ interface SettingsDialogProps {
   onToggleWbwInline: () => void;
   onToggleUrduScript: () => void;
   onReciterChange: (reciterId: ReciterId) => void;
+  onToggleHaptics: () => void;
+  featuredSurahIds: number[];
+  dataVersion: string;
+  anonProfile: AnonProfile | null;
+  onExportBackup: () => void;
+  onImportBackup: (rawJson: string) => { ok: boolean; message: string };
   onResetProgress: () => void;
 }
 
@@ -59,8 +84,70 @@ export function SettingsDialog({
   onToggleWbwInline,
   onToggleUrduScript,
   onReciterChange,
+  onToggleHaptics,
+  featuredSurahIds,
+  dataVersion,
+  anonProfile,
+  onExportBackup,
+  onImportBackup,
   onResetProgress,
 }: SettingsDialogProps) {
+  const [cacheStatus, setCacheStatus] = useState<OfflineCacheStatus | null>(null);
+  const [downloadingPack, setDownloadingPack] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
+  const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setBackupFeedback(null);
+    void getOfflineCacheStatus(featuredSurahIds, dataVersion).then((status) => {
+      if (!cancelled) setCacheStatus(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, featuredSurahIds, dataVersion]);
+
+  const handleDownloadPack = async () => {
+    if (downloadingPack) return;
+    setDownloadingPack(true);
+    setDownloadProgress({ done: 0, total: featuredSurahIds.length + 3 });
+    try {
+      await downloadFeaturedPack(featuredSurahIds, dataVersion, (done, total) => {
+        setDownloadProgress({ done, total });
+      });
+      const updated = await getOfflineCacheStatus(featuredSurahIds, dataVersion);
+      setCacheStatus(updated);
+    } finally {
+      setDownloadingPack(false);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleClearCache = async () => {
+    await clearOfflineDataCache();
+    const updated = await getOfflineCacheStatus(featuredSurahIds, dataVersion);
+    setCacheStatus(updated);
+  };
+
+  const handleBackupFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = onImportBackup(text);
+      setBackupFeedback(res);
+    } catch {
+      setBackupFeedback({ ok: false, message: 'Could not read the selected backup file.' });
+    }
+  };
   const themeOptions: { value: ThemeMode; label: string; icon: typeof Monitor }[] = [
     { value: 'system', label: 'System', icon: Monitor },
     { value: 'light', label: 'Light', icon: Sun },
@@ -370,6 +457,149 @@ export function SettingsDialog({
             checked={settings.showUrduScript}
             onToggle={onToggleUrduScript}
           />
+          <ToggleRow
+            label="Tactile Haptics (Android)"
+            hint="Word ticks, Madd pulses & Qalqalah bounce during Tajweed Glide"
+            checked={settings.hapticsEnabled}
+            onToggle={onToggleHaptics}
+          />
+        </div>
+
+        {/* Offline Library (PWA) */}
+        <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <HardDrive className="h-3.5 w-3.5" />
+                <span>Offline Library (PWA)</span>
+              </h3>
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                Digital Khatt fonts (IndoPak &amp; Uthmani · 928 KB){' '}
+                {cacheStatus?.fontsCached ? 'cached' : 'will cache automatically'}
+              </p>
+            </div>
+            {cacheStatus?.fontsCached ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-emerald-soft)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-emerald)]">
+                <CheckCircle2 className="h-3 w-3" />
+                <span>Fonts Ready</span>
+              </span>
+            ) : null}
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--text-primary)]">
+                Featured Surahs (43)
+              </span>
+              <span className="font-bold text-[var(--accent-emerald)] tabular-nums">
+                {cacheStatus
+                  ? `${cacheStatus.cachedFeaturedCount} / ${cacheStatus.totalFeaturedCount} ready offline`
+                  : 'Checking...'}
+              </span>
+            </div>
+
+            {downloadProgress ? (
+              <div className="space-y-1">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent-emerald)] transition-all"
+                    style={{
+                      width: `${Math.round(
+                        (downloadProgress.done / Math.max(1, downloadProgress.total)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  Caching {downloadProgress.done}/{downloadProgress.total} assets...
+                </p>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={downloadingPack || cacheStatus?.supported === false}
+                onClick={() => void handleDownloadPack()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-emerald)] px-3 py-2 text-xs font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-95 disabled:opacity-50"
+              >
+                {downloadingPack ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {downloadingPack ? 'Downloading...' : 'Download Featured Pack'}
+                </span>
+              </button>
+
+              {cacheStatus && cacheStatus.cachedFeaturedCount > 0 ? (
+                <button
+                  type="button"
+                  disabled={downloadingPack}
+                  onClick={() => void handleClearCache()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] transition hover:text-[var(--accent-rose)] disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear Cache</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        {/* Local-First Backup */}
+        <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Local-First Backup
+            </h3>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              Stored in IndexedDB on this device
+              {anonProfile ? ` · ID: ${anonProfile.id.slice(0, 8)}…` : ''}. Cloud Sync with
+              Google/Apple/Magic Link will build on this ID.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
+            >
+              <Download className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+              <span>Export Backup (.json)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
+            >
+              <Upload className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+              <span>Restore Backup (.json)</span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleBackupFileChange(e)}
+              className="hidden"
+            />
+          </div>
+
+          {backupFeedback ? (
+            <p
+              className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                backupFeedback.ok
+                  ? 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                  : 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
+              }`}
+            >
+              {backupFeedback.message}
+            </p>
+          ) : null}
         </div>
 
         <div className="border-t border-[var(--border-subtle)] pt-4">

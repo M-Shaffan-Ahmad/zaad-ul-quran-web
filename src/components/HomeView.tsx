@@ -4,11 +4,14 @@ import {
   BookmarkCheck,
   BookOpenCheck,
   CheckCircle2,
+  Download,
   Flame,
   Hand,
   Search,
   Sparkles,
   Trash2,
+  WifiOff,
+  X,
 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import type { ProgressState, SavedWordItem, SurahMeta } from '../types/quran';
@@ -18,11 +21,31 @@ type FilterKind = 'featured' | 'all' | 'juz_amma' | 'completed';
 interface HomeViewProps {
   surahs: SurahMeta[];
   progress: ProgressState;
-  onOpenSurah: (surahId: number, mode?: 'read' | 'tajweed', portionIndex?: number) => void;
+  shouldPromptBackup: boolean;
+  isOffline: boolean;
+  onOpenSurah: (
+    surahId: number,
+    mode?: 'read' | 'tajweed',
+    portionIndex?: number,
+    ayahNumber?: number
+  ) => void;
   onToggleSaveWord: (item: Omit<SavedWordItem, 'savedAt'>) => void;
+  onDismissBackupPrompt: () => void;
+  onQuickExportBackup: () => void;
+  onOpenBackupSettings: () => void;
 }
 
-export function HomeView({ surahs, progress, onOpenSurah, onToggleSaveWord }: HomeViewProps) {
+export function HomeView({
+  surahs,
+  progress,
+  shouldPromptBackup,
+  isOffline,
+  onOpenSurah,
+  onToggleSaveWord,
+  onDismissBackupPrompt,
+  onQuickExportBackup,
+  onOpenBackupSettings,
+}: HomeViewProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterKind>('featured');
   const [wordBankOpen, setWordBankOpen] = useState(false);
@@ -106,9 +129,17 @@ export function HomeView({ surahs, progress, onOpenSurah, onToggleSaveWord }: Ho
       <section className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs sm:p-6">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-emerald-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent-emerald)]">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Roman Urdu + Thematic Portions + Silent Tajweed</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-emerald-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent-emerald)]">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Roman Urdu + Thematic Portions + Silent Tajweed</span>
+              </div>
+              {isOffline ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-amber)]/50 bg-[var(--accent-amber-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--accent-amber)]">
+                  <WifiOff className="h-3 w-3" />
+                  <span>Offline Mode</span>
+                </div>
+              ) : null}
             </div>
             <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-2xl">
               Quran ko dil se samjho, sirf lafzon tak na ruko.
@@ -170,7 +201,12 @@ export function HomeView({ surahs, progress, onOpenSurah, onToggleSaveWord }: Ho
             <button
               type="button"
               onClick={() =>
-                onOpenSurah(lastReadSurah.id, 'read', progress.lastRead?.portionIndex ?? 0)
+                onOpenSurah(
+                  lastReadSurah.id,
+                  'read',
+                  progress.lastRead?.portionIndex ?? 0,
+                  progress.lastRead?.ayahNumber
+                )
               }
               className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-4 py-2.5 text-xs font-bold text-[var(--accent-emerald-fg)] shadow-xs transition hover:opacity-95"
             >
@@ -215,6 +251,47 @@ export function HomeView({ surahs, progress, onOpenSurah, onToggleSaveWord }: Ho
           </span>
         </div>
       </section>
+
+      {shouldPromptBackup ? (
+        <section
+          aria-label="Backup progress prompt"
+          className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--accent-gold)]/45 bg-[var(--accent-gold-soft)] px-4 py-3.5 sm:flex-row sm:items-center"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-extrabold text-[var(--text-primary)]">
+              Back up your streak &amp; Word Bank
+            </p>
+            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              Keep your progress safe locally (Cloud Sync with Google/Apple coming soon).
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onQuickExportBackup}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-emerald)] px-3 py-2 text-xs font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-95"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export Backup</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBackupSettings}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              Manage
+            </button>
+            <button
+              type="button"
+              onClick={onDismissBackupPrompt}
+              aria-label="Dismiss backup reminder"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <ModalDialog
         open={wordBankOpen}
@@ -316,7 +393,18 @@ export function HomeView({ surahs, progress, onOpenSurah, onToggleSaveWord }: Ho
                 <button
                   key={surah.id}
                   type="button"
-                  onClick={() => onOpenSurah(surah.id, 'read', 0)}
+                  onClick={() => {
+                    if (progress.lastRead?.surahId === surah.id) {
+                      onOpenSurah(
+                        surah.id,
+                        'read',
+                        progress.lastRead.portionIndex,
+                        progress.lastRead.ayahNumber
+                      );
+                    } else {
+                      onOpenSurah(surah.id, 'read', 0);
+                    }
+                  }}
                   className="group flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-left transition hover:border-[var(--accent-emerald)] hover:shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-3">

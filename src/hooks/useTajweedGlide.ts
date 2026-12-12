@@ -17,6 +17,18 @@ import {
   type WordTajweedProfile,
   type WordTimingEntry,
 } from '../utils/tajweedTiming';
+import {
+  hapticCalStep,
+  hapticCalSuccess,
+  hapticFlagged,
+  hapticHoldReached,
+  hapticMaddBeat,
+  hapticOverheld,
+  hapticQalqalahBounce,
+  hapticQalqalahEnter,
+  hapticWordTick,
+  hapticZoneEnter,
+} from '../utils/haptics';
 
 export interface LiveProgressSnapshot {
   active: boolean;
@@ -85,16 +97,6 @@ const IDLE_LIVE_SNAPSHOT: LiveProgressSnapshot = {
 const MIN_SUBZONE_WORD_WIDTH_PX = 28;
 const QALQALAH_BOUNCE_PX = 11;
 const QALQALAH_BOUNCE_TOUCH_PX = 8;
-
-function triggerHaptic(pattern: number | number[]) {
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    try {
-      navigator.vibrate(pattern);
-    } catch {
-      // ignore vibration restrictions
-    }
-  }
-}
 
 function getLastNonSilentZoneIndex(zones: WordSegmentZone[]): number {
   for (let i = zones.length - 1; i >= 0; i -= 1) {
@@ -181,6 +183,8 @@ interface ActiveWordTrack {
   wordBounced: boolean;
   bounceThresholdPx: number;
   overheldHapticFired: boolean;
+  lastBeatHaptic: number;
+  zoneLastBeatHaptic: Record<number, number>;
 }
 
 interface PendingTextGesture {
@@ -209,6 +213,7 @@ interface UseTajweedGlideOptions {
   script: QuranScript;
   reciter: ReciterInfo;
   paceMultiplier: number;
+  hapticsEnabled?: boolean;
   onCalibrated: (multiplier: number) => void;
   onAyahPracticed?: (
     surahId: number,
@@ -227,6 +232,7 @@ export function useTajweedGlide({
   script,
   reciter,
   paceMultiplier,
+  hapticsEnabled = true,
   onCalibrated,
   onAyahPracticed,
   onTapWord,
@@ -235,6 +241,8 @@ export function useTajweedGlide({
 }: UseTajweedGlideOptions) {
   const [practiceByAyah, setPracticeByAyah] = useState<Record<number, AyahPracticeState>>({});
   const practiceRef = useRef<Record<number, AyahPracticeState>>({});
+  const hapticsRef = useRef(hapticsEnabled);
+  hapticsRef.current = hapticsEnabled;
 
   const [activeWordMeta, setActiveWordMeta] = useState<ActiveWordMeta>({
     ayahNumber: null,
@@ -459,7 +467,7 @@ export function useTajweedGlide({
           entry.zones.length > 1 && activeZone ? activeZone.segmentIndices : []
         );
         if (!activeTrackRef.current && activeZone?.requiresBounce) {
-          triggerHaptic([12, 26, 12]);
+          hapticQalqalahEnter(hapticsRef.current);
         }
       }
       lastAudioGuideRef.current = {
@@ -594,6 +602,15 @@ export function useTajweedGlide({
             : 0;
 
         if (
+          targetCounts >= 2 &&
+          !isOverheld &&
+          currentBeat > (track.zoneLastBeatHaptic[zone.zoneIndex] ?? 1)
+        ) {
+          track.zoneLastBeatHaptic[zone.zoneIndex] = currentBeat;
+          hapticMaddBeat(hapticsRef.current, currentBeat >= targetCounts);
+        }
+
+        if (
           zone.isTajweedZone &&
           !zone.requiresBounce &&
           !zone.isNoHoldRule &&
@@ -601,24 +618,12 @@ export function useTajweedGlide({
           !track.zoneHapticFired.has(zone.zoneIndex)
         ) {
           track.zoneHapticFired.add(zone.zoneIndex);
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate(10);
-            } catch {
-              // ignore vibration restrictions
-            }
-          }
+          hapticHoldReached(hapticsRef.current);
         }
 
         if (isOverheld && !track.zoneOverheldHaptic.has(zone.zoneIndex)) {
           track.zoneOverheldHaptic.add(zone.zoneIndex);
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate([18, 25, 18]);
-            } catch {
-              // ignore vibration restrictions
-            }
-          }
+          hapticOverheld(hapticsRef.current);
         }
 
         updateActiveWordMeta({
@@ -669,26 +674,23 @@ export function useTajweedGlide({
             : (!entry.profile.isTajweedJudged || wordDwellMs >= entry.minPassMs) &&
               !isOverheld;
 
+        if (
+          targetCounts >= 2 &&
+          !isOverheld &&
+          currentBeat > track.lastBeatHaptic
+        ) {
+          track.lastBeatHaptic = currentBeat;
+          hapticMaddBeat(hapticsRef.current, currentBeat >= targetCounts);
+        }
+
         if (entry.profile.isTajweedJudged && reachedTarget && !track.hapticFired) {
           track.hapticFired = true;
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate(10);
-            } catch {
-              // ignore vibration restrictions
-            }
-          }
+          hapticHoldReached(hapticsRef.current);
         }
 
         if (isOverheld && !track.overheldHapticFired) {
           track.overheldHapticFired = true;
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate([18, 25, 18]);
-            } catch {
-              // ignore vibration restrictions
-            }
-          }
+          hapticOverheld(hapticsRef.current);
         }
 
         updateActiveWordMeta({
@@ -903,12 +905,8 @@ export function useTajweedGlide({
     }
     const missedZones = failed.length > 0 ? failed : undefined;
 
-    if (status !== 'clean' && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(18);
-      } catch {
-        // ignore vibration restrictions
-      }
+    if (status !== 'clean') {
+      hapticFlagged(hapticsRef.current);
     }
 
     const result: TajweedWordResult = {
@@ -1010,6 +1008,8 @@ export function useTajweedGlide({
         wordBounced: false,
         bounceThresholdPx: options?.bounceThresholdPx ?? QALQALAH_BOUNCE_PX,
         overheldHapticFired: false,
+        lastBeatHaptic: 1,
+        zoneLastBeatHaptic: {},
       };
 
       const reachedImmediately = usedSubZones
@@ -1020,7 +1020,14 @@ export function useTajweedGlide({
         (usedSubZones && initialZone?.requiresBounce) ||
         (!usedSubZones && entry.profile.cue === 'qalqalah')
       ) {
-        triggerHaptic([12, 26, 12]);
+        hapticQalqalahEnter(hapticsRef.current);
+      } else if (
+        (usedSubZones && initialZone?.isTajweedZone) ||
+        (!usedSubZones && entry.profile.isTajweedJudged)
+      ) {
+        hapticZoneEnter(hapticsRef.current);
+      } else {
+        hapticWordTick(hapticsRef.current);
       }
 
       updateActiveWordMeta({
@@ -1101,13 +1108,7 @@ export function useTajweedGlide({
           !track.zoneBounced.has(zIdx)
         ) {
           track.zoneBounced.add(zIdx);
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate([10, 30, 10]);
-            } catch {
-              // ignore vibration restrictions
-            }
-          }
+          hapticQalqalahBounce(hapticsRef.current);
           const now = performance.now();
           const zoneDwell =
             (track.zoneDwellMs[zIdx] ?? 0) + (now - track.zoneEnterTime);
@@ -1136,13 +1137,7 @@ export function useTajweedGlide({
         !track.hapticFired
       ) {
         track.hapticFired = true;
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          try {
-            navigator.vibrate([10, 30, 10]);
-          } catch {
-            // ignore vibration restrictions
-          }
-        }
+        hapticQalqalahBounce(hapticsRef.current);
         updateActiveWordMeta({
           ayahNumber: track.entry.ayahNumber,
           activeWordKey: track.entry.wordKey,
@@ -1362,7 +1357,9 @@ export function useTajweedGlide({
             }
             const nextZone = entry.zones[zIdx];
             if (nextZone?.requiresBounce) {
-              triggerHaptic([10, 22, 10]);
+              hapticQalqalahEnter(hapticsRef.current);
+            } else if (nextZone?.isTajweedZone) {
+              hapticZoneEnter(hapticsRef.current);
             }
             const {
               zoneReached,
@@ -1564,7 +1561,9 @@ export function useTajweedGlide({
             }
             const nextZone = hit.entry.zones[zIdx];
             if (nextZone?.requiresBounce) {
-              triggerHaptic([10, 22, 10]);
+              hapticQalqalahEnter(hapticsRef.current);
+            } else if (nextZone?.isTajweedZone) {
+              hapticZoneEnter(hapticsRef.current);
             }
             const {
               zoneReached,
@@ -1703,6 +1702,7 @@ export function useTajweedGlide({
       calHighestStepRef.current = 1;
       setCalActiveKey('cal:1');
       setCalVisitedCount(1);
+      hapticCalStep(hapticsRef.current);
     } else {
       setCalActiveKey(null);
       setCalVisitedCount(0);
@@ -1719,6 +1719,7 @@ export function useTajweedGlide({
       calHighestStepRef.current = 1;
       setCalActiveKey('cal:1');
       setCalVisitedCount(1);
+      hapticCalStep(hapticsRef.current);
       return;
     }
 
@@ -1726,6 +1727,7 @@ export function useTajweedGlide({
       calHighestStepRef.current = step;
       setCalActiveKey(`cal:${step}`);
       setCalVisitedCount(step);
+      hapticCalStep(hapticsRef.current);
     }
   }, []);
 
@@ -1754,6 +1756,7 @@ export function useTajweedGlide({
       }
 
       setCalError(null);
+      hapticCalSuccess(hapticsRef.current);
       onCalibrated(computeCalibrationMultiplier(elapsed, reciter));
     },
     [onCalibrated, reciter]
@@ -1852,7 +1855,7 @@ export function useTajweedGlide({
               : []
           );
           if (!activeTrackRef.current && current.zone?.requiresBounce) {
-            triggerHaptic([12, 26, 12]);
+            hapticQalqalahEnter(hapticsRef.current);
           }
         }
 

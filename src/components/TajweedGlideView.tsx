@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,13 +19,16 @@ import {
   RotateCcw,
   Square,
   Volume2,
+  X,
 } from 'lucide-react';
 import { ArabicWord } from './ArabicWord';
+import { GlideCalibrationModal } from './GlideCalibrationModal';
 import { RECITERS, type ReciterId, type ReciterInfo } from '../data/reciters';
 import { getRuleInfo } from '../data/tajweedRules';
 import type { AudioFrameSnapshot } from '../hooks/useQuranAudio';
 import {
   useTajweedGlide,
+  type AyahPracticeState,
   type LiveProgressSnapshot,
 } from '../hooks/useTajweedGlide';
 import type {
@@ -29,8 +39,10 @@ import type {
   WordData,
 } from '../types/quran';
 import {
+  endsWithIndopakWaqf,
   getTajweedMotionKind,
   sanitizeArabicDisplay,
+  type WordTimingEntry,
 } from '../utils/tajweedTiming';
 
 interface TajweedGlideViewProps {
@@ -47,6 +59,7 @@ interface TajweedGlideViewProps {
   audioError: string | null;
   onReciterChange: (reciterId: ReciterId) => void;
   onPaceChange: (multiplier: number, calibrated?: boolean) => void;
+  onDismissCalibration: () => void;
   onToggleSpotlightReveal: () => void;
   onAyahPracticed: (
     surahId: number,
@@ -64,6 +77,7 @@ interface TajweedGlideViewProps {
   onStopAudio: () => void;
   subscribeAudioFrame?: (cb: (frame: AudioFrameSnapshot) => void) => () => void;
   onInspectWord: (word: WordData, ayahNumber: number) => void;
+  onPortionChange?: (portionIndex: number) => void;
 }
 
 const CALIBRATION_WORDS_UTHMANI = [
@@ -79,6 +93,11 @@ const CALIBRATION_WORDS_INDOPAK = [
   { key: 'cal:3', arabic: 'الرَّحْمٰنِ' },
   { key: 'cal:4', arabic: 'الرَّحِيْمِ' },
 ];
+
+const GLIDE_COACH_STORAGE_KEY = 'zuq-glide-coach-v1';
+const RAIL_LENGTH_STORAGE_KEY = 'zuq-rail-length-v1';
+const CLEAN_AYAHS_STORAGE_KEY = 'zuq-glide-clean-ayahs-v1';
+const COMPACT_NUDGE_STORAGE_KEY = 'zuq-compact-rail-nudge-v1';
 
 const PACE_PRESETS = [
   { label: '0.75× Slower', val: 0.75 },
@@ -103,11 +122,27 @@ function chunkRailEntries<T>(entries: T[], maxPerRow: number): T[][] {
   return rows;
 }
 
-function measureVisualWordLineCounts(container: HTMLElement): number[] {
-  const wordEls = container.querySelectorAll<HTMLElement>('[data-word-key]');
-  if (wordEls.length === 0) return [];
+interface WordBoxMetric {
+  left: number;
+  width: number;
+}
+
+interface AyahVisualLayout {
+  counts: number[];
+  containerWidth: number;
+  wordsByKey: Record<string, WordBoxMetric>;
+  signature: string;
+}
+
+function measureVisualWordLayout(container: HTMLElement): AyahVisualLayout | null {
+  const containerWidth = Math.round(container.clientWidth);
+  if (containerWidth <= 0) return null;
+  const wordEls = container.querySelectorAll<HTMLElement>('[data-measure-word]');
+  if (wordEls.length === 0) return null;
 
   const counts: number[] = [];
+  const wordsByKey: Record<string, WordBoxMetric> = {};
+  const sigParts: string[] = [];
   let currentLineCenterY: number | null = null;
 
   for (const el of wordEls) {
@@ -122,9 +157,21 @@ function measureVisualWordLineCounts(container: HTMLElement): number[] {
     } else {
       counts[counts.length - 1] += 1;
     }
+    const key = el.dataset.measureWord;
+    if (key) {
+      const left = Math.round(el.offsetLeft);
+      const width = Math.round(el.offsetWidth);
+      wordsByKey[key] = { left, width };
+      sigParts.push(`${key}:${left}:${width}`);
+    }
   }
 
-  return counts;
+  return {
+    counts,
+    containerWidth,
+    wordsByKey,
+    signature: `${counts.join(',')}|${containerWidth}|${sigParts.join(';')}`,
+  };
 }
 
 function sliceEntriesByLineCounts<T>(
@@ -425,6 +472,7 @@ export function TajweedGlideView({
   audioError,
   onReciterChange,
   onPaceChange,
+  onDismissCalibration,
   onToggleSpotlightReveal,
   onAyahPracticed,
   onPlayWord,
@@ -432,20 +480,171 @@ export function TajweedGlideView({
   onStopAudio,
   subscribeAudioFrame,
   onInspectWord,
+  onPortionChange,
 }: TajweedGlideViewProps) {
   const [activePortionIdx, setActivePortionIdx] = useState(
     Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1))
   );
   const [mobileSetupOpen, setMobileSetupOpen] = useState(false);
+  const [calibrationModalOpen, setCalibrationModalOpen] = useState(
+    () => !settings.calibrated && !settings.calibrationDismissed
+  );
+  const [justCalibrated, setJustCalibrated] = useState(false);
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(max-width: 639px)').matches
       : false
   );
   const ayahTextElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
-  const [visualLineCountsByAyah, setVisualLineCountsByAyah] = useState<
-    Record<number, number[]>
+  const railFillRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
+  const lastFilledKeyRef = useRef<string | null>(null);
+  const practiceByAyahRef = useRef<Record<number, AyahPracticeState>>({});
+  const focusedFlagTimerRef = useRef<number | null>(null);
+  const [focusedFlagKey, setFocusedFlagKey] = useState<string | null>(null);
+  const [coachDismissed, setCoachDismissed] = useState(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem(GLIDE_COACH_STORAGE_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [railLength, setRailLength] = useState<'compact' | 'full'>(() => {
+    try {
+      return typeof window !== 'undefined' &&
+        window.localStorage.getItem(RAIL_LENGTH_STORAGE_KEY) === 'compact'
+        ? 'compact'
+        : 'full';
+    } catch {
+      return 'full';
+    }
+  });
+  const [cleanAyahKeys, setCleanAyahKeys] = useState<string[]>(() => {
+    try {
+      if (typeof window === 'undefined') return [];
+      const raw = window.localStorage.getItem(CLEAN_AYAHS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [compactNudgeDismissed, setCompactNudgeDismissed] = useState(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem(COMPACT_NUDGE_STORAGE_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [visualLayoutByAyah, setVisualLayoutByAyah] = useState<
+    Record<number, AyahVisualLayout>
   >({});
+
+  const setRailLengthPersisted = useCallback((next: 'compact' | 'full') => {
+    setRailLength(next);
+    try {
+      window.localStorage.setItem(RAIL_LENGTH_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleRailLength = useCallback(() => {
+    setRailLength((prev) => {
+      const next = prev === 'compact' ? 'full' : 'compact';
+      try {
+        window.localStorage.setItem(RAIL_LENGTH_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const dismissCompactNudge = useCallback(() => {
+    setCompactNudgeDismissed(true);
+    try {
+      window.localStorage.setItem(COMPACT_NUDGE_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleAyahPracticed = useCallback(
+    (
+      practicedSurahId: number,
+      ayahNumber: number,
+      cleanWords: number,
+      totalWords: number
+    ) => {
+      onAyahPracticed(practicedSurahId, ayahNumber, cleanWords, totalWords);
+      if (totalWords > 0 && cleanWords >= totalWords) {
+        const key = `${practicedSurahId}:${ayahNumber}`;
+        setCleanAyahKeys((prev) => {
+          if (prev.includes(key)) return prev;
+          const next = [...prev, key];
+          try {
+            window.localStorage.setItem(CLEAN_AYAHS_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
+      }
+    },
+    [onAyahPracticed]
+  );
+
+  const dismissCoach = useCallback(() => {
+    setCoachDismissed(true);
+    try {
+      window.localStorage.setItem(GLIDE_COACH_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleWordTap = useCallback(
+    (word: WordData, ayahNumber: number) => {
+      const wordKey = `${surah.id}:${ayahNumber}:${word.i}`;
+      const ayahState = practiceByAyahRef.current[ayahNumber];
+      const isFlagged = Boolean(
+        ayahState?.flaggedWords.some((item) => item.wordKey === wordKey)
+      );
+      if (isFlagged) {
+        onPlayWord(surah.audioUrl, word.a0, word.a1, wordKey);
+        setFocusedFlagKey(wordKey);
+        if (focusedFlagTimerRef.current !== null) {
+          window.clearTimeout(focusedFlagTimerRef.current);
+        }
+        focusedFlagTimerRef.current = window.setTimeout(() => {
+          setFocusedFlagKey((prev) => (prev === wordKey ? null : prev));
+          focusedFlagTimerRef.current = null;
+        }, 2000);
+        const chipEl = document.getElementById(`flag-${wordKey}`);
+        chipEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      onInspectWord(word, ayahNumber);
+    },
+    [onInspectWord, onPlayWord, surah.audioUrl, surah.id]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (focusedFlagTimerRef.current !== null) {
+        window.clearTimeout(focusedFlagTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -474,22 +673,22 @@ export function TajweedGlideView({
 
     const measureAllLines = () => {
       if (cancelled) return;
-      const next: Record<number, number[]> = {};
+      const next: Record<number, AyahVisualLayout> = {};
       for (const [ayahNumber, el] of ayahTextElsRef.current.entries()) {
-        const counts = measureVisualWordLineCounts(el);
-        if (counts.length > 0) {
-          next[ayahNumber] = counts;
+        const layout = measureVisualWordLayout(el);
+        if (layout) {
+          next[ayahNumber] = layout;
         }
       }
 
-      setVisualLineCountsByAyah((prev) => {
+      setVisualLayoutByAyah((prev) => {
         const prevKeys = Object.keys(prev);
         const nextKeys = Object.keys(next);
         if (
           prevKeys.length === nextKeys.length &&
           nextKeys.every((k) => {
             const numKey = Number(k);
-            return prev[numKey]?.join(',') === next[numKey].join(',');
+            return prev[numKey]?.signature === next[numKey].signature;
           })
         ) {
           return prev;
@@ -568,12 +767,41 @@ export function TajweedGlideView({
     script: settings.script,
     reciter: activeReciter,
     paceMultiplier: settings.paceMultiplier,
-    onCalibrated: (mult) => onPaceChange(mult, true),
-    onAyahPracticed,
-    onTapWord: onInspectWord,
+    hapticsEnabled: settings.hapticsEnabled,
+    onCalibrated: (mult) => {
+      onPaceChange(mult, true);
+      setJustCalibrated(true);
+    },
+    onAyahPracticed: handleAyahPracticed,
+    onTapWord: handleWordTap,
     subscribeAudioFrame,
     onStopAudio,
   });
+
+  practiceByAyahRef.current = practiceByAyah;
+
+  useEffect(() => {
+    return subscribeLiveProgress((next) => {
+      if (
+        lastFilledKeyRef.current &&
+        (!next.active || next.wordKey !== lastFilledKeyRef.current)
+      ) {
+        const prevEl = railFillRefs.current.get(lastFilledKeyRef.current);
+        if (prevEl) {
+          prevEl.style.width = '0%';
+        }
+        lastFilledKeyRef.current = null;
+      }
+      if (next.active && next.wordKey) {
+        const el = railFillRefs.current.get(next.wordKey);
+        if (el) {
+          const pct = Math.min(100, Math.max(0, Math.round(next.progressRatio * 100)));
+          el.style.width = `${pct}%`;
+          lastFilledKeyRef.current = next.wordKey;
+        }
+      }
+    });
+  }, [subscribeLiveProgress]);
 
   useEffect(() => {
     if (!focusAyahNumber) return;
@@ -749,48 +977,36 @@ export function TajweedGlideView({
             >
               Spotlight: {settings.spotlightReveal ? 'On' : 'Off'}
             </button>
+            <button
+              type="button"
+              onClick={toggleRailLength}
+              aria-pressed={railLength === 'compact'}
+              title="Aligned places each cell directly under its word; Compact uses a short mini-map swipe"
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                railLength === 'compact'
+                  ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Rail: {railLength === 'compact' ? 'Compact' : 'Aligned'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setJustCalibrated(false);
+                setCalibrationModalOpen(true);
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                settings.calibrated
+                  ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                  : 'border-[var(--accent-emerald)]/50 bg-[var(--bg-surface)] text-[var(--accent-emerald)] hover:bg-[var(--accent-emerald-soft)]'
+              }`}
+            >
+              <Gauge className="h-3 w-3" />
+              <span>{settings.calibrated ? 'Recalibrate (10s)' : 'Calibrate Pace (10s)'}</span>
+            </button>
           </div>
         </div>
-
-        {/* Collapsible Bismillah Fine-Tune Strip */}
-        <details className="mt-3 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5">
-          <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
-            <span>Fine-tune speed with Bismillah glide (optional)</span>
-            <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
-          </summary>
-
-          <div className="mt-3">
-            <div
-              dir="rtl"
-              onPointerDown={handleCalibrationDown}
-              onPointerMove={handleCalibrationMove}
-              onPointerUp={handleCalibrationEnd}
-              onPointerCancel={handleCalibrationEnd}
-              className={`glide-surface ${quranFontClass} flex cursor-ew-resize items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-2xl sm:text-3xl`}
-            >
-              {calibrationWords.map((cw) => (
-                <span
-                  key={cw.key}
-                  data-cal-key={cw.key}
-                  className={`rounded-xl px-2 py-1 transition ${
-                    calActiveKey === cw.key
-                      ? 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] ring-2 ring-[var(--accent-emerald)]'
-                      : 'text-[var(--text-primary)]'
-                  }`}
-                >
-                  {cw.arabic}
-                </span>
-              ))}
-            </div>
-            <p className="mt-2 text-center text-[11px] text-[var(--text-muted)]">
-              {calibrating
-                ? `Detected ${calVisitedCount}/4 words — keep gliding R → L through the last word`
-                : calError
-                  ? calError
-                  : `Start on بِسْمِ and glide R → L across all 4 words to tune around ${activeReciter.shortName}.`}
-            </p>
-          </div>
-        </details>
 
         {/* Rule Legend */}
         <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
@@ -825,7 +1041,10 @@ export function TajweedGlideView({
             <button
               key={portion.rukuNo}
               type="button"
-              onClick={() => setActivePortionIdx(idx)}
+              onClick={() => {
+                setActivePortionIdx(idx);
+                onPortionChange?.(idx);
+              }}
               className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                 idx === activePortionIdx
                   ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
@@ -852,6 +1071,98 @@ export function TajweedGlideView({
 
       {/* Ayah Glide Cards */}
       <section className="space-y-4">
+        {!coachDismissed && portionAyahs[0] ? (
+          <div className="rounded-2xl border border-[var(--accent-emerald)]/35 bg-[var(--accent-emerald-soft)]/55 p-3.5 text-xs shadow-xs sm:p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 font-bold text-[var(--accent-emerald)]">
+                  <Hand className="h-3.5 w-3.5" />
+                  <span>How to glide naturally</span>
+                </div>
+                <ol className="space-y-1 text-[var(--text-primary)]">
+                  <li>1. Recite aloud as normal.</li>
+                  <li>
+                    {railLength === 'full'
+                      ? '2. Slide your thumb right→left on the bar directly under each word.'
+                      : '2. Make a short swipe right→left on the mini-map bar under the line you\u2019re reading.'}
+                  </li>
+                  <li>
+                    3. Slow down on coloured dots, and the bar turns green when the hold
+                    is right.
+                  </li>
+                </ol>
+              </div>
+              <button
+                type="button"
+                onClick={dismissCoach}
+                aria-label="Dismiss glide tips"
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => togglePacer(portionAyahs[0])}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-gold)] px-3 py-1.5 text-[11px] font-bold text-white transition hover:opacity-90"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                <span>Watch demo</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissCoach}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {railLength === 'full' &&
+        !compactNudgeDismissed &&
+        cleanAyahKeys.length >= 3 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/10 p-3.5 text-xs shadow-xs sm:p-4">
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-bold text-[var(--text-primary)]">
+                3 ayahs clean! Try the compact rail for shorter swipes?
+              </div>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Each cell shows a mini word label so you can glide in one short stroke.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setRailLengthPersisted('compact');
+                  dismissCompactNudge();
+                }}
+                className="rounded-xl bg-[var(--accent-emerald)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-90"
+              >
+                Switch to Compact
+              </button>
+              <button
+                type="button"
+                onClick={dismissCompactNudge}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Keep Aligned
+              </button>
+              <button
+                type="button"
+                onClick={dismissCompactNudge}
+                aria-label="Dismiss compact rail suggestion"
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {portionAyahs.map((ayah) => {
           const ayahState = practiceByAyah[ayah.n];
           const ayahEntries = timingsByAyah.get(ayah.n) ?? [];
@@ -862,6 +1173,9 @@ export function TajweedGlideView({
           const isAnyGlidingOnAyah = activeWordMeta.ayahNumber === ayah.n;
           const isSpotlightAyah =
             settings.spotlightReveal && (isPlayingThisAyah || isPacingThisAyah);
+          const activeGlideWordIndex = activeWordMeta.activeWordKey
+            ? Number(activeWordMeta.activeWordKey.split(':')[2]) || 0
+            : 0;
           const activeGuideWordKey =
             guideAyahNumber === ayah.n
               ? guideWordKey
@@ -871,6 +1185,426 @@ export function TajweedGlideView({
           const activeGuideWordIndex = activeGuideWordKey
             ? Number(activeGuideWordKey.split(':')[2]) || 0
             : 0;
+
+          const ayahLayout = visualLayoutByAyah[ayah.n];
+          const rows = sliceEntriesByLineCounts(
+            ayahEntries,
+            ayahLayout?.counts,
+            isCompactViewport ? 6 : 12
+          );
+
+          const renderTextWord = (entry: WordTimingEntry) => {
+            const { word, wordKey, profile } = entry;
+            const isGlideActive = activeWordMeta.activeWordKey === wordKey;
+            const isGuideActive = guideWordKey === wordKey;
+            const isAudioActive =
+              activeWordKey === wordKey ||
+              (guideMode === 'qari' && isGuideActive);
+            const isWordUnrecited =
+              isSpotlightAyah && !isGlideActive && word.i > activeGuideWordIndex;
+            const isWordUpcomingOnGlide =
+              isAnyGlidingOnAyah && !isGlideActive && word.i > activeGlideWordIndex;
+            const wordResult = ayahState?.resultsByWordKey[wordKey];
+            const isMistake = Boolean(wordResult && wordResult.status !== 'clean');
+
+            const activeZoneObj =
+              isGlideActive && activeWordMeta.activeZoneIndex !== null
+                ? entry.zones[activeWordMeta.activeZoneIndex]
+                : isGuideActive && guideZoneIndex !== null
+                  ? entry.zones[guideZoneIndex]
+                  : undefined;
+            const activeZoneIdx = isGlideActive
+              ? activeWordMeta.activeZoneIndex
+              : isGuideActive
+                ? guideZoneIndex
+                : null;
+            const glideEmerald =
+              !activeWordMeta.isOverheld &&
+              (activeWordMeta.wordCompleted ||
+                Boolean(activeZoneObj?.isTajweedZone && activeWordMeta.zoneReached));
+            const isWordHighlighted = isGlideActive || isGuideActive || isAudioActive;
+            const isOverheldForWord = isGlideActive && activeWordMeta.isOverheld;
+            const allowMotion = settings.tajweedMotionEffects && !isOverheldForWord;
+            const motionKind =
+              isWordHighlighted && !isOverheldForWord
+                ? getTajweedMotionKind(activeZoneObj?.rule) ??
+                  (activeZoneIdx === null && profile.cue === 'qalqalah'
+                    ? 'qalqalah'
+                    : null)
+                : null;
+            const motionClass = !allowMotion
+              ? ''
+              : motionKind === 'qalqalah'
+                ? 'zuq-qalqalah-vibrate'
+                : motionKind === 'takhfeem'
+                  ? 'zuq-takhfeem-swell'
+                  : motionKind === 'madd'
+                    ? 'zuq-madd-spread'
+                    : motionKind === 'ghunnah'
+                      ? 'zuq-ghunnah-spread'
+                      : motionKind === 'izhar'
+                        ? 'zuq-izhar-crisp'
+                        : '';
+            const holdMs = Math.max(
+              450,
+              Math.min(2800, activeZoneObj?.expectedMs ?? entry.expectedMs)
+            );
+            const holdStyle =
+              allowMotion && (motionKind === 'madd' || motionKind === 'ghunnah')
+                ? ({ '--zuq-hold-ms': `${holdMs}ms` } as CSSProperties)
+                : undefined;
+            const scaleFallback = motionClass ? '' : ' scale-[1.03]';
+
+            let stateClass = '';
+            if (isGlideActive) {
+              stateClass = activeWordMeta.isOverheld
+                ? 'bg-[var(--accent-rose-soft)] scale-[1.03]'
+                : glideEmerald
+                  ? `bg-[var(--accent-emerald-soft)]${scaleFallback}`
+                  : `bg-[var(--accent-amber-soft)]${scaleFallback}`;
+            } else if (isGuideActive || isAudioActive) {
+              stateClass = isSpotlightAyah
+                ? ''
+                : isAnyGlidingOnAyah
+                  ? 'bg-[var(--accent-gold)]/12'
+                  : motionKind === 'qalqalah'
+                    ? 'bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_16%,transparent)]'
+                    : motionKind === 'takhfeem'
+                      ? 'bg-[color-mix(in_srgb,var(--tajweed-takhfeem)_16%,transparent)]'
+                      : motionKind === 'madd'
+                        ? 'bg-[color-mix(in_srgb,var(--tajweed-madd-permissible)_14%,transparent)]'
+                        : motionKind === 'ghunnah'
+                          ? 'bg-[color-mix(in_srgb,var(--tajweed-ghunnah)_14%,transparent)]'
+                          : motionKind === 'izhar'
+                            ? 'bg-[color-mix(in_srgb,var(--tajweed-izhar)_14%,transparent)]'
+                            : 'bg-[var(--accent-emerald-soft)] scale-[1.03]';
+            } else if (isMistake) {
+              stateClass = 'zuq-mistake';
+            } else if (wordResult?.status === 'clean') {
+              stateClass = 'bg-[var(--accent-emerald-soft)]/70';
+            }
+
+            const activeSegments = isGlideActive
+              ? activeWordMeta.activeSegmentIndices
+              : isGuideActive
+                ? guideSegmentIndices
+                : undefined;
+            const bounceZoneIdx =
+              isGlideActive && activeWordMeta.qalqalahBounced
+                ? activeZoneIdx
+                : null;
+
+            return (
+              <span
+                key={word.i}
+                data-word-key={wordKey}
+                style={holdStyle}
+                className={`relative inline-flex cursor-pointer items-center rounded-xl px-2 py-0.5 transition-[background-color,transform,opacity] ${
+                  isWordUnrecited ? 'zuq-unrecited ' : ''
+                }${isWordUpcomingOnGlide ? 'zuq-upcoming ' : ''}${motionClass} ${stateClass}`}
+              >
+                <span
+                  className={`whitespace-pre ${
+                    isIndopak && endsWithIndopakWaqf(word.ti || word.t)
+                      ? 'pe-[0.2em]'
+                      : ''
+                  }`}
+                >
+                  <ArabicWord
+                    word={word}
+                    script={settings.script}
+                    showTajweedColors={settings.showTajweedColors}
+                    zones={entry.zones}
+                    activeZoneIndex={activeZoneIdx}
+                    bounceZoneIndex={bounceZoneIdx}
+                    activeSegmentIndices={activeSegments}
+                    activeHighlightColor={activeZoneObj?.colorVar}
+                    highlightPronunciation={isWordHighlighted}
+                    dimUpcomingZones={
+                      isSpotlightAyah && !isGlideActive && isGuideActive
+                    }
+                    showActiveBg={isGlideActive}
+                    suppressMotion={!allowMotion}
+                  />
+                </span>
+                {profile.isTajweedJudged ? (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-0.5 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full ${
+                      isWordUnrecited ? 'opacity-35' : 'opacity-75'
+                    }`}
+                    style={{
+                      backgroundColor: isWordUnrecited
+                        ? 'var(--text-unrecited)'
+                        : profile.cueColorVar,
+                    }}
+                  />
+                ) : null}
+              </span>
+            );
+          };
+
+          const renderRailCell = (
+            entry: WordTimingEntry,
+            options?: { isCompact?: boolean; alignedStyle?: CSSProperties }
+          ) => {
+            const { word, wordKey, profile, expectedMs } = entry;
+            const isCompactCell = Boolean(options?.isCompact);
+            const isAlignedCell = Boolean(options?.alignedStyle);
+            const isGlideActive = activeWordMeta.activeWordKey === wordKey;
+            const isGuideActive = guideWordKey === wordKey;
+            const isAudioActive =
+              activeWordKey === wordKey ||
+              (guideMode === 'qari' && isGuideActive);
+            const wordResult = ayahState?.resultsByWordKey[wordKey];
+            const isMistake = Boolean(wordResult && wordResult.status !== 'clean');
+
+            const activeZoneObj =
+              isGlideActive && activeWordMeta.activeZoneIndex !== null
+                ? entry.zones[activeWordMeta.activeZoneIndex]
+                : isGuideActive && guideZoneIndex !== null
+                  ? entry.zones[guideZoneIndex]
+                  : undefined;
+            const railEmerald =
+              !activeWordMeta.isOverheld &&
+              (activeWordMeta.wordCompleted ||
+                Boolean(
+                  activeZoneObj?.isTajweedZone && activeWordMeta.zoneReached
+                ));
+            const needsQalqalahFlick =
+              isGlideActive &&
+              !activeWordMeta.isOverheld &&
+              !activeWordMeta.qalqalahBounced &&
+              (Boolean(activeZoneObj?.requiresBounce) ||
+                (activeWordMeta.activeZoneIndex === null &&
+                  profile.cue === 'qalqalah'));
+            const thumbDotColorClass = activeWordMeta.isOverheld
+              ? 'bg-[var(--accent-rose)]'
+              : needsQalqalahFlick || activeZoneObj?.requiresBounce
+                ? 'bg-[var(--tajweed-qalqalah)]'
+                : railEmerald
+                  ? 'bg-[var(--accent-emerald)]'
+                  : 'bg-[var(--accent-amber)]';
+
+            let bgClass = 'bg-[var(--bg-surface)] border-[var(--border-subtle)]';
+            if (isGlideActive) {
+              bgClass = activeWordMeta.isOverheld
+                ? 'bg-[var(--bg-surface)] border-[var(--accent-rose)] ring-1 ring-[var(--accent-rose)]'
+                : needsQalqalahFlick
+                  ? 'bg-[var(--bg-surface)] border-[var(--tajweed-qalqalah)] ring-2 ring-[var(--tajweed-qalqalah)]'
+                  : railEmerald
+                    ? 'bg-[var(--bg-surface)] border-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]'
+                    : 'bg-[var(--bg-surface)] border-[var(--accent-amber)] ring-1 ring-[var(--accent-amber)]';
+            } else if (isGuideActive || isAudioActive) {
+              bgClass = isAnyGlidingOnAyah
+                ? 'bg-[var(--bg-surface)] border-[var(--accent-gold)] ring-1 ring-dashed ring-[var(--accent-gold)]'
+                : 'bg-[var(--bg-surface)] border-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]';
+            } else if (isMistake) {
+              bgClass = 'bg-[var(--accent-rose-soft)]/55 border-[var(--accent-rose)]';
+            } else if (wordResult?.status === 'clean') {
+              bgClass = 'bg-[var(--bg-surface)] border-[var(--accent-emerald)]/45';
+            }
+
+            const showLiveFill = isGlideActive || isGuideActive || isAudioActive;
+            const liveFillBgClass = isGlideActive
+              ? activeWordMeta.isOverheld
+                ? 'bg-[var(--accent-rose)]/30'
+                : railEmerald
+                  ? 'bg-[var(--accent-emerald)]/30'
+                  : 'bg-[var(--accent-amber)]/30'
+              : isAnyGlidingOnAyah
+                ? 'bg-[var(--accent-gold)]/25'
+                : 'bg-[var(--accent-emerald)]/25';
+
+            const activeSemanticZone =
+              activeZoneObj &&
+              (activeZoneObj.isTajweedZone || activeZoneObj.rule === 'takhfeem') &&
+              !activeWordMeta.isOverheld &&
+              !railEmerald
+                ? activeZoneObj
+                : null;
+
+            return (
+              <div
+                key={word.i}
+                data-rail-word-key={wordKey}
+                style={
+                  options?.alignedStyle ?? {
+                    flexGrow: Math.max(1, expectedMs),
+                    flexBasis: 0,
+                  }
+                }
+                className={`${
+                  isAlignedCell ? 'absolute inset-y-1' : 'relative'
+                } flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border px-0.5 transition-colors ${
+                  isGlideActive ? 'zuq-cell-enter ' : ''
+                }${bgClass}`}
+              >
+                {/* Progressive Ink-Fill Layer (RTL right -> left) */}
+                {showLiveFill ? (
+                  <span
+                    ref={(el) => {
+                      if (el) {
+                        railFillRefs.current.set(wordKey, el);
+                      } else {
+                        railFillRefs.current.delete(wordKey);
+                      }
+                    }}
+                    aria-hidden="true"
+                    style={{ width: '0%' }}
+                    className={`pointer-events-none absolute inset-y-0 right-0 z-0 transition-colors ${liveFillBgClass}`}
+                  />
+                ) : wordResult?.status === 'clean' ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 z-0 w-full bg-[var(--accent-emerald-soft)]/85"
+                  />
+                ) : null}
+
+                {/* Active Tajweed Zone Rule-Coloured Fill Segment */}
+                {activeSemanticZone ? (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      right: `${activeSemanticZone.startFraction * 100}%`,
+                      width: `${Math.max(
+                        8,
+                        (activeSemanticZone.endFraction -
+                          activeSemanticZone.startFraction) *
+                          100
+                      )}%`,
+                      backgroundColor: activeSemanticZone.colorVar,
+                    }}
+                    className="pointer-events-none absolute inset-y-0 z-0 opacity-30"
+                  />
+                ) : null}
+
+                {/* Top-Edge Tajweed Zone Preview Dots */}
+                {entry.zones.length > 1 ? (
+                  <div className="pointer-events-none absolute inset-x-1 top-1 z-10 flex items-center gap-0.5">
+                    {entry.zones.map((z) => {
+                      const isGuideZoneActive =
+                        isGuideActive && guideZoneIndex === z.zoneIndex;
+                      const isUserZoneActive =
+                        isGlideActive && activeWordMeta.activeZoneIndex === z.zoneIndex;
+                      const isShadowGhostZone =
+                        isAnyGlidingOnAyah && isGuideZoneActive;
+                      const isZoneActive =
+                        isUserZoneActive || (!isGlideActive && isGuideZoneActive);
+                      const isZonePop =
+                        isGlideActive &&
+                        activeWordMeta.activeZoneIndex === z.zoneIndex &&
+                        activeWordMeta.qalqalahBounced &&
+                        z.requiresBounce;
+                      const isZoneQalqalah = isZoneActive && z.rule === 'qalaqah';
+                      const hasSemanticColor =
+                        z.isTajweedZone || z.rule === 'takhfeem';
+                      return (
+                        <span
+                          key={z.zoneKey}
+                          style={{
+                            flexGrow: Math.max(0.25, z.weight),
+                            flexBasis: 0,
+                          }}
+                          className="relative flex items-center justify-center"
+                        >
+                          {hasSemanticColor ? (
+                            <span
+                              style={{ backgroundColor: z.colorVar }}
+                              className={`rounded-full transition-all ${
+                                isZonePop || isZoneQalqalah
+                                  ? 'zuq-qalqalah-vibrate '
+                                  : ''
+                              }${
+                                isZoneActive
+                                  ? 'h-2.5 w-2.5 ring-1 ring-white/85'
+                                  : isShadowGhostZone
+                                    ? 'h-2 w-2 ring-1 ring-[var(--accent-gold)]'
+                                    : 'h-1.5 w-1.5 opacity-85'
+                              }`}
+                            />
+                          ) : null}
+                          {isUserZoneActive ? (
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute top-3.5 left-1/2 z-10 h-3 w-3 -translate-x-1/2 rounded-full ${thumbDotColorClass} ring-2 ring-[var(--bg-surface)] shadow-xs`}
+                            />
+                          ) : isShadowGhostZone ? (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute top-3.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[var(--accent-gold)] ring-2 ring-[var(--bg-surface)] shadow-xs"
+                            />
+                          ) : null}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : profile.isTajweedJudged ? (
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: profile.cueColorVar }}
+                    className={`pointer-events-none absolute top-1 left-1/2 z-10 -translate-x-1/2 rounded-full transition-all ${
+                      isGlideActive || isGuideActive || isAudioActive
+                        ? 'h-2.5 w-2.5 ring-1 ring-white/85'
+                        : 'h-1.5 w-1.5 opacity-85'
+                    }`}
+                  />
+                ) : null}
+
+                {/* Mini-map word label (Compact mode) + Count Badge / Neutral Idle Pip */}
+                {isCompactCell ? (
+                  <>
+                    <span
+                      dir="rtl"
+                      aria-hidden="true"
+                      className={`${quranFontClass} pointer-events-none relative z-10 mt-1 max-w-full truncate px-0.5 text-[11px] leading-tight select-none transition-colors ${
+                        isGlideActive || isGuideActive || isAudioActive
+                          ? 'font-semibold text-[var(--text-primary)]'
+                          : isMistake
+                            ? 'text-[var(--accent-rose)]/85'
+                            : 'text-[var(--text-muted)]/70'
+                      }`}
+                    >
+                      {sanitizeArabicDisplay(
+                        isIndopak ? word.ti || word.t : word.t
+                      ).trim()}
+                    </span>
+                    {profile.isTajweedJudged && profile.countBadge ? (
+                      <span
+                        className="relative z-10 truncate font-sans text-[8px] leading-none font-extrabold"
+                        style={{ color: profile.cueColorVar }}
+                      >
+                        {profile.countBadge}
+                      </span>
+                    ) : null}
+                  </>
+                ) : profile.isTajweedJudged && profile.countBadge ? (
+                  <span
+                    className="relative z-10 mt-2 truncate font-sans text-[9px] leading-none font-extrabold"
+                    style={{ color: profile.cueColorVar }}
+                  >
+                    {profile.countBadge}
+                  </span>
+                ) : !isGlideActive && !isGuideActive && !isAudioActive ? (
+                  <span className="relative z-10 h-1 w-2 rounded-full bg-[var(--border-strong)]/40" />
+                ) : null}
+
+                {entry.zones.length <= 1 && isGlideActive ? (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute left-1/2 top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ${thumbDotColorClass} ring-2 ring-[var(--bg-surface)] shadow-xs`}
+                  />
+                ) : entry.zones.length <= 1 &&
+                  isAnyGlidingOnAyah &&
+                  (isGuideActive || isAudioActive) ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent-gold)] ring-2 ring-[var(--bg-surface)] shadow-xs"
+                  />
+                ) : null}
+              </div>
+            );
+          };
 
           return (
             <article
@@ -976,404 +1710,196 @@ export function TajweedGlideView({
                 </div>
               </div>
 
-              {/* Unobstructed Arabic Text Surface (pan-y scroll safe, tap to inspect, optional horizontal glide) */}
-              <div
-                ref={(el) => {
-                  if (el) {
-                    ayahTextElsRef.current.set(ayah.n, el);
-                  } else {
-                    ayahTextElsRef.current.delete(ayah.n);
-                  }
-                }}
-                dir="rtl"
-                onPointerDown={handleTextPointerDown}
-                onPointerMove={handleTextPointerMove}
-                onPointerUp={handleTextPointerEnd}
-                onPointerCancel={handleTextPointerEnd}
-                className={`glide-text-surface ${quranFontClass} ${
-                  settings.showTajweedColors ? 'tajweed-active' : ''
-                } ${
-                  isSpotlightAyah ? 'zuq-spotlight-ayah' : ''
-                } mt-1 flex flex-wrap items-center gap-x-2 gap-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-4 sm:px-5 ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]}`}
-              >
-                {ayahEntries.map((entry) => {
-                  const { word, wordKey, profile } = entry;
-                  const isGlideActive = activeWordMeta.activeWordKey === wordKey;
-                  const isGuideActive = guideWordKey === wordKey;
-                  const isAudioActive =
-                    activeWordKey === wordKey ||
-                    (guideMode === 'qari' && isGuideActive);
-                  const isWordUnrecited =
-                    isSpotlightAyah && !isGlideActive && word.i > activeGuideWordIndex;
-                  const wordResult = ayahState?.resultsByWordKey[wordKey];
-
-                  const activeZoneObj =
-                    isGlideActive && activeWordMeta.activeZoneIndex !== null
-                      ? entry.zones[activeWordMeta.activeZoneIndex]
-                      : isGuideActive && guideZoneIndex !== null
-                        ? entry.zones[guideZoneIndex]
-                        : undefined;
-                  const activeZoneIdx = isGlideActive
-                    ? activeWordMeta.activeZoneIndex
-                    : isGuideActive
-                      ? guideZoneIndex
-                      : null;
-                  const glideEmerald =
-                    !activeWordMeta.isOverheld &&
-                    (activeWordMeta.wordCompleted ||
-                      Boolean(activeZoneObj?.isTajweedZone && activeWordMeta.zoneReached));
-                  const isWordHighlighted = isGlideActive || isGuideActive || isAudioActive;
-                  const isOverheldForWord = isGlideActive && activeWordMeta.isOverheld;
-                  const allowMotion = settings.tajweedMotionEffects && !isOverheldForWord;
-                  const motionKind =
-                    isWordHighlighted && !isOverheldForWord
-                      ? getTajweedMotionKind(activeZoneObj?.rule) ??
-                        (activeZoneIdx === null && profile.cue === 'qalqalah'
-                          ? 'qalqalah'
-                          : null)
-                      : null;
-                  const motionClass = !allowMotion
-                    ? ''
-                    : motionKind === 'qalqalah'
-                      ? 'zuq-qalqalah-vibrate'
-                      : motionKind === 'takhfeem'
-                        ? 'zuq-takhfeem-swell'
-                        : motionKind === 'madd'
-                          ? 'zuq-madd-spread'
-                          : motionKind === 'ghunnah'
-                            ? 'zuq-ghunnah-spread'
-                            : motionKind === 'izhar'
-                              ? 'zuq-izhar-crisp'
-                              : '';
-                  const holdMs = Math.max(
-                    450,
-                    Math.min(2800, activeZoneObj?.expectedMs ?? entry.expectedMs)
-                  );
-                  const holdStyle =
-                    allowMotion && (motionKind === 'madd' || motionKind === 'ghunnah')
-                      ? ({ '--zuq-hold-ms': `${holdMs}ms` } as CSSProperties)
-                      : undefined;
-                  const scaleFallback = motionClass ? '' : ' scale-[1.03]';
-
-                  let stateClass = '';
-                  if (isGlideActive) {
-                    stateClass = activeWordMeta.isOverheld
-                      ? 'bg-[var(--accent-rose-soft)] scale-[1.03]'
-                      : glideEmerald
-                        ? `bg-[var(--accent-emerald-soft)]${scaleFallback}`
-                        : `bg-[var(--accent-amber-soft)]${scaleFallback}`;
-                  } else if (isGuideActive || isAudioActive) {
-                    stateClass = isSpotlightAyah
-                      ? ''
-                      : isAnyGlidingOnAyah
-                        ? 'bg-[var(--accent-gold)]/12'
-                        : motionKind === 'qalqalah'
-                          ? 'bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_16%,transparent)]'
-                          : motionKind === 'takhfeem'
-                            ? 'bg-[color-mix(in_srgb,var(--tajweed-takhfeem)_16%,transparent)]'
-                            : motionKind === 'madd'
-                              ? 'bg-[color-mix(in_srgb,var(--tajweed-madd-permissible)_14%,transparent)]'
-                              : motionKind === 'ghunnah'
-                                ? 'bg-[color-mix(in_srgb,var(--tajweed-ghunnah)_14%,transparent)]'
-                                : motionKind === 'izhar'
-                                  ? 'bg-[color-mix(in_srgb,var(--tajweed-izhar)_14%,transparent)]'
-                                  : 'bg-[var(--accent-emerald-soft)] scale-[1.03]';
-                  } else if (wordResult?.status === 'overheld') {
-                    stateClass = 'bg-[var(--accent-rose-soft)]';
-                  } else if (wordResult?.status === 'qalqalah_bounce') {
-                    stateClass =
-                      'bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_14%,transparent)]';
-                  } else if (wordResult?.status === 'rushed') {
-                    stateClass = 'bg-[var(--accent-amber-soft)]';
-                  } else if (wordResult?.status === 'clean') {
-                    stateClass = 'bg-[var(--accent-emerald-soft)]/70';
-                  }
-
-                  const activeSegments = isGlideActive
-                    ? activeWordMeta.activeSegmentIndices
-                    : isGuideActive
-                      ? guideSegmentIndices
-                      : undefined;
-                  const bounceZoneIdx =
-                    isGlideActive && activeWordMeta.qalqalahBounced
-                      ? activeZoneIdx
-                      : null;
-
-                  return (
-                    <span
-                      key={word.i}
-                      data-word-key={wordKey}
-                      style={holdStyle}
-                      className={`relative inline-flex cursor-pointer items-center rounded-xl px-2 py-0.5 transition-[background-color,transform] ${
-                        isWordUnrecited ? 'zuq-unrecited ' : ''
-                      }${motionClass} ${stateClass}`}
-                    >
-                      <span className="whitespace-pre">
-                        <ArabicWord
-                          word={word}
-                          script={settings.script}
-                          showTajweedColors={settings.showTajweedColors}
-                          zones={entry.zones}
-                          activeZoneIndex={activeZoneIdx}
-                          bounceZoneIndex={bounceZoneIdx}
-                          activeSegmentIndices={activeSegments}
-                          activeHighlightColor={activeZoneObj?.colorVar}
-                          highlightPronunciation={isWordHighlighted}
-                          dimUpcomingZones={
-                            isSpotlightAyah && !isGlideActive && isGuideActive
-                          }
-                          showActiveBg={isGlideActive}
-                          suppressMotion={!allowMotion}
-                        />
-                      </span>
-                      {profile.isTajweedJudged ? (
+              {/* Interleaved Arabic Lines + Dedicated 1D RTL Glide Rails */}
+              <div className="mt-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-4 sm:px-5">
+                <div className="relative space-y-2.5">
+                  {/* Hidden flat measuring copy (keeps line-wrap measurement stable without duplicate hit targets) */}
+                  <div
+                    ref={(el) => {
+                      if (el) {
+                        ayahTextElsRef.current.set(ayah.n, el);
+                      } else {
+                        ayahTextElsRef.current.delete(ayah.n);
+                      }
+                    }}
+                    dir="rtl"
+                    aria-hidden="true"
+                    className={`glide-text-surface ${quranFontClass} ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]} invisible pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-center gap-x-2 gap-y-3`}
+                  >
+                    {ayahEntries.map((entry) => (
+                      <span
+                        key={`measure-${entry.word.i}`}
+                        data-measure-word={entry.wordKey}
+                        className="relative inline-flex items-center rounded-xl px-2 py-0.5"
+                      >
                         <span
-                          aria-hidden="true"
-                          className={`absolute bottom-0.5 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full ${
-                            isWordUnrecited ? 'opacity-35' : 'opacity-75'
+                          className={`whitespace-pre ${
+                            isIndopak && endsWithIndopakWaqf(entry.word.ti || entry.word.t)
+                              ? 'pe-[0.2em]'
+                              : ''
                           }`}
-                          style={{
-                            backgroundColor: isWordUnrecited
-                              ? 'var(--text-unrecited)'
-                              : profile.cueColorVar,
-                          }}
-                        />
-                      ) : null}
+                        >
+                          <ArabicWord
+                            word={entry.word}
+                            script={settings.script}
+                            showTajweedColors={false}
+                          />
+                        </span>
+                      </span>
+                    ))}
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold">
+                      {ayah.n}
                     </span>
-                  );
-                })}
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold text-[var(--text-secondary)]">
-                  {ayah.n}
-                </span>
-              </div>
-
-              {/* Dedicated Under-Ayah 1D RTL Glide Rail (synced 1:1 to rendered Arabic lines, zero thumb occlusion) */}
-              {(() => {
-                const railRows = sliceEntriesByLineCounts(
-                  ayahEntries,
-                  visualLineCountsByAyah[ayah.n],
-                  isCompactViewport ? 6 : 12
-                );
-                return (
-                  <div className="mt-2.5 space-y-2">
-                    {railRows.map((rowEntries, rowIdx) => {
-                      const firstWordIdx = rowEntries[0]?.word.i;
-                      const lastWordIdx = rowEntries[rowEntries.length - 1]?.word.i;
-                      return (
-                        <div key={`rail-row-${ayah.n}-${rowIdx}`} className="space-y-1">
-                          {railRows.length > 1 ? (
-                            <div className="flex items-center justify-between px-1 text-[10px] font-semibold text-[var(--text-muted)]">
-                              <span>
-                                Line {rowIdx + 1} of {railRows.length}
-                              </span>
-                              <span>
-                                {firstWordIdx === lastWordIdx
-                                  ? `Word ${firstWordIdx}`
-                                  : `Words ${firstWordIdx}–${lastWordIdx}`}
-                              </span>
-                            </div>
-                          ) : null}
-                          <div
-                            dir="rtl"
-                            aria-label={
-                              railRows.length > 1
-                                ? `Tajweed glide rail for ayah ${ayah.n}, row ${rowIdx + 1}`
-                                : `Tajweed glide rail for ayah ${ayah.n}`
-                            }
-                            onPointerDown={handleRailPointerDown}
-                            onPointerMove={handleRailPointerMove}
-                            onPointerUp={handleRailPointerEnd}
-                            onPointerCancel={handleRailPointerEnd}
-                            className="glide-surface flex h-14 w-full cursor-ew-resize items-stretch gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-1.5 sm:h-12"
-                          >
-                            {rowEntries.map((entry) => {
-                              const { word, wordKey, profile, expectedMs } = entry;
-                              const isGlideActive = activeWordMeta.activeWordKey === wordKey;
-                              const isGuideActive = guideWordKey === wordKey;
-                              const isAudioActive =
-                                activeWordKey === wordKey ||
-                                (guideMode === 'qari' && isGuideActive);
-                              const wordResult = ayahState?.resultsByWordKey[wordKey];
-
-                              const activeZoneObj =
-                                isGlideActive && activeWordMeta.activeZoneIndex !== null
-                                  ? entry.zones[activeWordMeta.activeZoneIndex]
-                                  : undefined;
-                              const railEmerald =
-                                !activeWordMeta.isOverheld &&
-                                (activeWordMeta.wordCompleted ||
-                                  Boolean(
-                                    activeZoneObj?.isTajweedZone && activeWordMeta.zoneReached
-                                  ));
-                              const needsQalqalahFlick =
-                                isGlideActive &&
-                                !activeWordMeta.isOverheld &&
-                                !activeWordMeta.qalqalahBounced &&
-                                (Boolean(activeZoneObj?.requiresBounce) ||
-                                  (activeWordMeta.activeZoneIndex === null &&
-                                    profile.cue === 'qalqalah'));
-                              const thumbDotColorClass = activeWordMeta.isOverheld
-                                ? 'bg-[var(--accent-rose)]'
-                                : needsQalqalahFlick || activeZoneObj?.requiresBounce
-                                  ? 'bg-[var(--tajweed-qalqalah)]'
-                                  : railEmerald
-                                    ? 'bg-[var(--accent-emerald)]'
-                                    : 'bg-[var(--accent-amber)]';
-
-                              let bgClass =
-                                'bg-[var(--bg-surface)] border-[var(--border-subtle)]';
-                              if (isGlideActive) {
-                                bgClass = activeWordMeta.isOverheld
-                                  ? 'bg-[var(--accent-rose-soft)] border-[var(--accent-rose)] ring-1 ring-[var(--accent-rose)]'
-                                  : needsQalqalahFlick
-                                    ? 'bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_16%,transparent)] border-[var(--tajweed-qalqalah)] ring-2 ring-[var(--tajweed-qalqalah)]'
-                                    : railEmerald
-                                      ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]'
-                                      : 'bg-[var(--accent-amber-soft)] border-[var(--accent-amber)] ring-1 ring-[var(--accent-amber)]';
-                              } else if (isGuideActive || isAudioActive) {
-                                bgClass = isAnyGlidingOnAyah
-                                  ? 'bg-[var(--accent-gold)]/15 border-[var(--accent-gold)] ring-1 ring-dashed ring-[var(--accent-gold)]'
-                                  : 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]';
-                              } else if (wordResult?.status === 'overheld') {
-                                bgClass =
-                                  'bg-[var(--accent-rose-soft)] border-[var(--accent-rose)]';
-                              } else if (wordResult?.status === 'qalqalah_bounce') {
-                                bgClass =
-                                  'bg-[color-mix(in_srgb,var(--tajweed-qalqalah)_14%,transparent)] border-[var(--tajweed-qalqalah)]';
-                              } else if (wordResult?.status === 'rushed') {
-                                bgClass =
-                                  'bg-[var(--accent-amber-soft)] border-[var(--accent-amber)]';
-                              } else if (wordResult?.status === 'clean') {
-                                bgClass =
-                                  'bg-[var(--accent-emerald-soft)]/80 border-[var(--accent-emerald)]/40';
-                              }
-
-                              return (
-                                <div
-                                  key={word.i}
-                                  data-rail-word-key={wordKey}
-                                  style={{ flexGrow: Math.max(1, expectedMs), flexBasis: 0 }}
-                                  className={`relative flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border px-0.5 transition-colors ${bgClass}`}
-                                >
-                                  {entry.zones.length > 1 ? (
-                                    <>
-                                      <div className="flex w-full items-center gap-0.5">
-                                        {entry.zones.map((z) => {
-                                          const isGuideZoneActive =
-                                            isGuideActive && guideZoneIndex === z.zoneIndex;
-                                          const isUserZoneActive =
-                                            isGlideActive &&
-                                            activeWordMeta.activeZoneIndex === z.zoneIndex;
-                                          const isShadowGhostZone =
-                                            isAnyGlidingOnAyah && isGuideZoneActive;
-                                          const isZoneActive =
-                                            isUserZoneActive ||
-                                            (!isGlideActive && isGuideZoneActive);
-                                          const isZonePop =
-                                            isGlideActive &&
-                                            activeWordMeta.activeZoneIndex === z.zoneIndex &&
-                                            activeWordMeta.qalqalahBounced &&
-                                            z.requiresBounce;
-                                          const isZoneQalqalah =
-                                            isZoneActive && z.rule === 'qalaqah';
-                                          const isZoneTakhfeem =
-                                            isZoneActive && z.rule === 'takhfeem';
-                                          const hasSemanticColor =
-                                            z.isTajweedZone || z.rule === 'takhfeem';
-                                          return (
-                                            <span
-                                              key={z.zoneKey}
-                                              style={{
-                                                flexGrow: Math.max(0.25, z.weight),
-                                                flexBasis: 0,
-                                                backgroundColor: hasSemanticColor
-                                                  ? z.colorVar
-                                                  : 'var(--border-strong)',
-                                              }}
-                                              className={`relative rounded-full transition-all ${
-                                                isZonePop || isZoneQalqalah
-                                                  ? 'zuq-qalqalah-vibrate '
-                                                  : ''
-                                              }${
-                                                isZoneTakhfeem
-                                                  ? 'h-3 opacity-100 ring-1 ring-white/80'
-                                                  : isZoneActive
-                                                    ? 'h-2.5 opacity-100 ring-1 ring-white/80'
-                                                    : isShadowGhostZone
-                                                      ? 'h-2 opacity-100 ring-1 ring-[var(--accent-gold)]'
-                                                      : hasSemanticColor
-                                                        ? 'h-1.5 opacity-85'
-                                                        : 'h-1 opacity-40'
-                                              }`}
-                                            >
-                                              {isUserZoneActive ? (
-                                                <span
-                                                  aria-hidden="true"
-                                                  className={`pointer-events-none absolute left-1/2 top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ${thumbDotColorClass} ring-2 ring-[var(--bg-surface)] shadow-xs`}
-                                                />
-                                              ) : isShadowGhostZone ? (
-                                                <span
-                                                  aria-hidden="true"
-                                                  className="pointer-events-none absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent-gold)] ring-2 ring-[var(--bg-surface)] shadow-xs"
-                                                />
-                                              ) : null}
-                                            </span>
-                                          );
-                                        })}
-                                      </div>
-                                      {profile.countBadge ? (
-                                        <span
-                                          className="mt-0.5 truncate font-sans text-[9px] leading-none font-extrabold"
-                                          style={{ color: profile.cueColorVar }}
-                                        >
-                                          {profile.countBadge}
-                                        </span>
-                                      ) : null}
-                                    </>
-                                  ) : profile.isTajweedJudged ? (
-                                    <>
-                                      <span
-                                        className="h-1.5 w-4/5 max-w-[26px] rounded-full"
-                                        style={{ backgroundColor: profile.cueColorVar }}
-                                      />
-                                      {profile.countBadge ? (
-                                        <span
-                                          className="mt-0.5 truncate font-sans text-[9px] leading-none font-extrabold"
-                                          style={{ color: profile.cueColorVar }}
-                                        >
-                                          {profile.countBadge}
-                                        </span>
-                                      ) : null}
-                                    </>
-                                  ) : (
-                                    <span className="h-1 w-2 rounded-full bg-[var(--border-strong)]" />
-                                  )}
-                                  {entry.zones.length <= 1 && isGlideActive ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className={`pointer-events-none absolute left-1/2 top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ${thumbDotColorClass} ring-2 ring-[var(--bg-surface)] shadow-xs`}
-                                    />
-                                  ) : entry.zones.length <= 1 &&
-                                    isAnyGlidingOnAyah &&
-                                    (isGuideActive || isAudioActive) ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className="pointer-events-none absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent-gold)] ring-2 ring-[var(--bg-surface)] shadow-xs"
-                                    />
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <p className="mt-1 text-center text-[10px] text-[var(--text-muted)]">
-                      Thumb glide R → L here (text stays clear above) · Tap any Arabic word to inspect
-                    </p>
                   </div>
-                );
-              })()}
+
+                  {rows.map((rowEntries, rowIdx) => (
+                    <div key={`line-pair-${ayah.n}-${rowIdx}`} className="space-y-2">
+                      <div
+                        dir="rtl"
+                        onPointerDown={handleTextPointerDown}
+                        onPointerMove={handleTextPointerMove}
+                        onPointerUp={handleTextPointerEnd}
+                        onPointerCancel={handleTextPointerEnd}
+                        className={`glide-text-surface ${quranFontClass} ${
+                          settings.showTajweedColors ? 'tajweed-active' : ''
+                        } ${
+                          isSpotlightAyah ? 'zuq-spotlight-ayah' : ''
+                        } flex flex-wrap items-center gap-x-2 gap-y-3 ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]}`}
+                      >
+                        {rowEntries.map((entry) => renderTextWord(entry))}
+                        {rowIdx === rows.length - 1 ? (
+                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold text-[var(--text-secondary)]">
+                            {ayah.n}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {(() => {
+                        const rowWordMetrics =
+                          railLength === 'full' && ayahLayout
+                            ? rowEntries
+                                .map((e) => ayahLayout.wordsByKey[e.wordKey])
+                                .filter((m): m is WordBoxMetric => Boolean(m))
+                            : [];
+                        const canAlignExactly =
+                          railLength === 'full' &&
+                          ayahLayout != null &&
+                          rowWordMetrics.length === rowEntries.length &&
+                          ayahLayout.containerWidth > 0;
+
+                        const baseCap = isCompactViewport ? 260 : 340;
+                        const maxCap = Math.max(baseCap, rowEntries.length * 30);
+                        const perWord = isCompactViewport ? 38 : 44;
+                        const compactWidthPx = Math.min(
+                          maxCap,
+                          Math.max(150, rowEntries.length * perWord)
+                        );
+
+                        const railAriaLabel =
+                          rows.length > 1
+                            ? `Tajweed glide rail for ayah ${ayah.n}, row ${rowIdx + 1}`
+                            : `Tajweed glide rail for ayah ${ayah.n}`;
+
+                        return (
+                          <div className="space-y-1">
+                            {rows.length > 1 ? (
+                              <div className="flex justify-end px-1 text-[10px] font-semibold text-[var(--text-muted)]">
+                                <span>
+                                  Line {rowIdx + 1} of {rows.length}
+                                </span>
+                              </div>
+                            ) : null}
+                            {canAlignExactly ? (
+                              (() => {
+                                const rowMinLeft = Math.min(
+                                  ...rowWordMetrics.map((m) => m.left)
+                                );
+                                const rowMaxRight = Math.max(
+                                  ...rowWordMetrics.map((m) => m.left + m.width)
+                                );
+                                const trackLeft = Math.max(0, rowMinLeft - 6);
+                                const trackRight = Math.min(
+                                  ayahLayout.containerWidth,
+                                  rowMaxRight + 6
+                                );
+                                const trackWidth = Math.max(
+                                  40,
+                                  trackRight - trackLeft
+                                );
+                                return (
+                                  <div className="relative h-14 w-full sm:h-12">
+                                    <div
+                                      dir="rtl"
+                                      style={{
+                                        left: `${trackLeft}px`,
+                                        width: `${trackWidth}px`,
+                                      }}
+                                      aria-label={railAriaLabel}
+                                      onPointerDown={handleRailPointerDown}
+                                      onPointerMove={handleRailPointerMove}
+                                      onPointerUp={handleRailPointerEnd}
+                                      onPointerCancel={handleRailPointerEnd}
+                                      className="glide-surface absolute inset-y-0 cursor-ew-resize rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]"
+                                    >
+                                      {rowEntries.map((entry) => {
+                                        const m =
+                                          ayahLayout.wordsByKey[entry.wordKey];
+                                        return renderRailCell(entry, {
+                                          alignedStyle: {
+                                            left: `${Math.max(
+                                              1,
+                                              m.left - trackLeft - 1
+                                            )}px`,
+                                            width: `${Math.max(24, m.width)}px`,
+                                          },
+                                        });
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })()
+                            ) : railLength === 'full' ? (
+                              <div
+                                dir="rtl"
+                                aria-label={railAriaLabel}
+                                onPointerDown={handleRailPointerDown}
+                                onPointerMove={handleRailPointerMove}
+                                onPointerUp={handleRailPointerEnd}
+                                onPointerCancel={handleRailPointerEnd}
+                                className="glide-surface flex h-14 w-full cursor-ew-resize items-stretch gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-1.5 sm:h-12"
+                              >
+                                {rowEntries.map((entry) => renderRailCell(entry))}
+                              </div>
+                            ) : (
+                              <div dir="rtl" className="flex justify-start">
+                                <div
+                                  dir="rtl"
+                                  style={{
+                                    width: `min(100%, ${compactWidthPx}px)`,
+                                  }}
+                                  aria-label={railAriaLabel}
+                                  onPointerDown={handleRailPointerDown}
+                                  onPointerMove={handleRailPointerMove}
+                                  onPointerUp={handleRailPointerEnd}
+                                  onPointerCancel={handleRailPointerEnd}
+                                  className="glide-surface flex h-14 cursor-ew-resize items-stretch gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-1.5 sm:h-12"
+                                >
+                                  {rowEntries.map((entry) =>
+                                    renderRailCell(entry, { isCompact: true })
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2.5 text-center text-[10px] text-[var(--text-muted)]">
+                  Slide ← under each line as you recite · Tap a red word to replay
+                </p>
+              </div>
 
               <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                 {ayah.ro}
@@ -1382,8 +1908,8 @@ export function TajweedGlideView({
               {/* Review Bar for Flagged Tajweed Words */}
               {ayahState && ayahState.flaggedWords.length > 0 ? (
                 <div className="mt-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-amber)]">
-                    Tap a flagged word to hear {activeReciter.shortName} &amp; polish Tajweed
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-rose)]">
+                    Tap a red word to hear {activeReciter.shortName} and see the mistake
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {ayahState.flaggedWords.map((item) => {
@@ -1394,11 +1920,17 @@ export function TajweedGlideView({
                         .map((rk) => getRuleInfo(rk).label)
                         .join(' + ');
                       const isPlayingWord = playingKey === item.wordKey;
+                      const isFocusedChip = focusedFlagKey === item.wordKey;
 
                       return (
                         <div
                           key={item.wordKey}
-                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 pr-1.5"
+                          id={`flag-${item.wordKey}`}
+                          className={`inline-flex items-center gap-1 rounded-xl border bg-[var(--bg-surface)] p-1 pr-1.5 transition ${
+                            isFocusedChip
+                              ? 'border-[var(--accent-rose)] ring-2 ring-[var(--accent-rose)] shadow-sm'
+                              : 'border-[var(--border-subtle)]'
+                          }`}
                         >
                           <button
                             type="button"
@@ -1493,6 +2025,32 @@ export function TajweedGlideView({
       <GlideLivePill
         script={settings.script}
         subscribeLiveProgress={subscribeLiveProgress}
+      />
+
+      <GlideCalibrationModal
+        open={calibrationModalOpen}
+        onClose={() => {
+          setCalibrationModalOpen(false);
+          setJustCalibrated(false);
+        }}
+        onSkip={() => {
+          setCalibrationModalOpen(false);
+          setJustCalibrated(false);
+          onDismissCalibration();
+        }}
+        script={settings.script}
+        activeReciter={activeReciter}
+        calibrationWords={calibrationWords}
+        calibrating={calibrating}
+        calActiveKey={calActiveKey}
+        calVisitedCount={calVisitedCount}
+        calError={calError}
+        calibrated={settings.calibrated}
+        justCalibrated={justCalibrated}
+        paceMultiplier={settings.paceMultiplier}
+        onPointerDown={handleCalibrationDown}
+        onPointerMove={handleCalibrationMove}
+        onPointerUp={handleCalibrationEnd}
       />
     </main>
   );

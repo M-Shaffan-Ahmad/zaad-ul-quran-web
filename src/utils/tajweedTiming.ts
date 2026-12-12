@@ -334,14 +334,27 @@ function startsWithHalqi(text: string, isAlPrefixWord = false): boolean {
   return false;
 }
 
+const COMBINING_WAQF_CLASS =
+  '\\u0614\\u0615\\u0617\\u06D6-\\u06DC\\u06E0\\u08D6-\\u08D8\\u08DA-\\u08DC\\u08DE-\\u08E0';
+const SPACE_BEFORE_WAQF_RE = new RegExp(`[ \\t]+(?=[${COMBINING_WAQF_CLASS}])`, 'g');
+const SPACE_AFTER_HIGH_SEEN_RE = /(?<=\u06DC)[ \t]+(?=[\u064B-\u065F\u0670])/g;
+const SPACE_AFTER_WAQF_END_RE = new RegExp(
+  `(?<=[${COMBINING_WAQF_CLASS}\\u08E2])[ \\t]+$`,
+  'g'
+);
+const ENDS_WITH_WAQF_RE = new RegExp(`[${COMBINING_WAQF_CLASS}]$`);
+
 export function sanitizeArabicDisplay(text: string): string {
   return text
     .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
     .replace(/\s*[\u0660-\u0669\u06F0-\u06F9]+\s*\u08e2/g, ' \u08e2')
-    .replace(
-      /\u08e2(?:[ \t]*[\u0614\u0615\u0617\u06D6-\u06DC\u06E2\u08D7-\u08DF])+/g,
-      (match) => match.replace(/[ \t]+/g, '')
-    );
+    .replace(SPACE_BEFORE_WAQF_RE, '')
+    .replace(SPACE_AFTER_HIGH_SEEN_RE, '')
+    .replace(SPACE_AFTER_WAQF_END_RE, '');
+}
+
+export function endsWithIndopakWaqf(text: string): boolean {
+  return ENDS_WITH_WAQF_RE.test(sanitizeArabicDisplay(text).trimEnd());
 }
 
 function getWordFirstClusterInfo(
@@ -540,6 +553,13 @@ export function buildWordZones(
   for (let idx = 0; idx < segments.length; idx += 1) {
     const [segText, segRule = null] = segments[idx];
     const cleanSegText = sanitizeArabicDisplay(segText);
+    if (drafts.length > 0 && /^[\p{Mn}\s]+$/u.test(cleanSegText)) {
+      const trimmedMarks = cleanSegText.trim();
+      if (trimmedMarks) {
+        drafts[drafts.length - 1].text += trimmedMarks;
+      }
+      continue;
+    }
     const meta = getRuleZoneMeta(segRule);
 
     if (meta.isSilent || meta.isTajweedZone) {
@@ -663,6 +683,28 @@ export function buildWordZones(
         ...drafts[targetIdx],
         rule: 'madda_normal',
         meta: getRuleZoneMeta('madda_normal'),
+      };
+    }
+  }
+
+  // 3.5) Madd Lazim fallback (untagged Maddah U+0653 followed by shaddah or sukoon, e.g. 93:7 ضَآلࣰّا)
+  for (let i = 0; i < drafts.length; i += 1) {
+    const d = drafts[i];
+    if (d.meta.isSilent || d.meta.isTajweedZone) continue;
+    if (!d.text.includes('\u0653') && !d.text.includes('\u0622')) continue;
+
+    let nextNonSilent: DraftZone | null = null;
+    for (let j = i + 1; j < drafts.length; j += 1) {
+      if (!drafts[j].meta.isSilent) {
+        nextNonSilent = drafts[j];
+        break;
+      }
+    }
+    if (nextNonSilent && SHADDAH_OR_SUKOON_RE.test(nextNonSilent.text)) {
+      drafts[i] = {
+        ...d,
+        rule: 'madda_necessary',
+        meta: getRuleZoneMeta('madda_necessary'),
       };
     }
   }
@@ -1053,8 +1095,12 @@ export function buildAyahTimings(
 
     let resolvedProfile = profile;
     const extraRules: string[] = [];
+    const hasDetectedMaddLazim = zones.some((z) => z.rule === 'madda_necessary');
     const hasIzhar = zones.some((z) => z.rule === 'izhar_halqi');
     const hasDetectedMadd = zones.some((z) => z.rule === 'madda_normal');
+    if (hasDetectedMaddLazim && !profile.significantRules.includes('madda_necessary')) {
+      extraRules.push('madda_necessary');
+    }
     if (hasIzhar && !profile.significantRules.includes('izhar_halqi')) {
       extraRules.push('izhar_halqi');
     }
@@ -1064,7 +1110,19 @@ export function buildAyahTimings(
 
     if (extraRules.length > 0) {
       const mergedRules = [...profile.significantRules, ...extraRules];
-      if (!profile.isTajweedJudged) {
+      if (hasDetectedMaddLazim && profile.targetCounts < 6) {
+        resolvedProfile = {
+          ...profile,
+          cue: 'madd_long',
+          significantRules: mergedRules,
+          targetCounts: 6,
+          minRatio: 0.66,
+          isTajweedJudged: true,
+          cueColorVar: 'var(--tajweed-madd-necessary)',
+          countBadge: '6',
+          shortHint: 'Madd Lazim — hold full 6 counts',
+        };
+      } else if (!profile.isTajweedJudged) {
         if (hasDetectedMadd) {
           resolvedProfile = {
             ...profile,

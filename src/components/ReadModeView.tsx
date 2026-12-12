@@ -1,11 +1,12 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
-  Circle,
   Hand,
   Languages,
   Loader2,
+  Share2,
   Square,
   Volume2,
 } from 'lucide-react';
@@ -22,13 +23,15 @@ import type {
   QuranScript,
   SettingsState,
   SurahData,
+  SurahMeta,
   WordData,
 } from '../types/quran';
-import { getTajweedMotionKind } from '../utils/tajweedTiming';
+import { endsWithIndopakWaqf, getTajweedMotionKind } from '../utils/tajweedTiming';
 
 interface ReadModeViewProps {
   surah: SurahData;
   initialPortionIndex?: number;
+  focusAyahNumber?: number | null;
   settings: SettingsState;
   activeReciter: ReciterInfo;
   progress: ProgressState;
@@ -42,7 +45,7 @@ interface ReadModeViewProps {
   audioError: string | null;
   onScriptChange: (script: QuranScript) => void;
   onRequestEnglish: () => void;
-  onTogglePortionComplete: (surahId: number, rukuNo: number, totalPortions: number) => void;
+  onMarkPortionComplete: (surahId: number, rukuNo: number, totalPortions: number) => void;
   onRecordReadPosition: (surahId: number, portionIndex: number, ayahNumber: number) => void;
   onPlayAyah: (audioUrl: string, surahId: number, ayah: AyahData) => void;
   onPlayPortion: (
@@ -56,6 +59,11 @@ interface ReadModeViewProps {
   onInspectWord: (word: WordData, ayahNumber: number) => void;
   onSelectGlossary: (entry: GlossaryEntry, matchedWord: string) => void;
   onJumpToTajweed: (portionIndex: number, ayahNumber?: number) => void;
+  onPortionChange?: (portionIndex: number) => void;
+  onShareAyah?: (ayah: AyahData) => void;
+  nextSurah?: SurahMeta | null;
+  onOpenNextSurah?: () => void;
+  onActiveAyahChange?: (ayahNumber: number) => void;
 }
 
 const FONT_SIZE_CLASS: Record<SettingsState['fontScale'], string> = {
@@ -67,6 +75,7 @@ const FONT_SIZE_CLASS: Record<SettingsState['fontScale'], string> = {
 export function ReadModeView({
   surah,
   initialPortionIndex = 0,
+  focusAyahNumber = null,
   settings,
   activeReciter,
   progress,
@@ -80,7 +89,7 @@ export function ReadModeView({
   audioError,
   onScriptChange,
   onRequestEnglish,
-  onTogglePortionComplete,
+  onMarkPortionComplete,
   onRecordReadPosition,
   onPlayAyah,
   onPlayPortion,
@@ -89,12 +98,59 @@ export function ReadModeView({
   onInspectWord,
   onSelectGlossary,
   onJumpToTajweed,
+  onPortionChange,
+  onShareAyah,
+  nextSurah = null,
+  onOpenNextSurah,
+  onActiveAyahChange,
 }: ReadModeViewProps) {
   const [activePortionIdx, setActivePortionIdx] = useState(
     Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1))
   );
   const [expandedAltAyahs, setExpandedAltAyahs] = useState<Record<number, boolean>>({});
   const [autoAdvance, setAutoAdvance] = useState(false);
+
+  const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const suppressScrollSpyUntilRef = useRef<number>(0);
+  const hasUserScrolledRef = useRef(false);
+  const lastRecordedRef = useRef<string>('');
+  const lastReadRef = useRef(progress.lastRead);
+  lastReadRef.current = progress.lastRead;
+
+  const resolveInitialSelectedAyah = useCallback(
+    (portionIdx: number, focusAyah: number | null): number | null => {
+      const portion = surah.portions[portionIdx] ?? surah.portions[0];
+      if (!portion) return surah.ayahs[0]?.n ?? null;
+      if (
+        focusAyah !== null &&
+        focusAyah >= portion.startAyah &&
+        focusAyah <= portion.endAyah
+      ) {
+        return focusAyah;
+      }
+      const saved = lastReadRef.current;
+      if (
+        saved &&
+        saved.surahId === surah.id &&
+        saved.portionIndex === portionIdx &&
+        saved.ayahNumber >= portion.startAyah &&
+        saved.ayahNumber <= portion.endAyah
+      ) {
+        return saved.ayahNumber;
+      }
+      return portion.startAyah;
+    },
+    [surah.ayahs, surah.id, surah.portions]
+  );
+
+  const [selectedAyahNumber, setSelectedAyahNumber] = useState<number | null>(() =>
+    resolveInitialSelectedAyah(
+      Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1)),
+      focusAyahNumber
+    )
+  );
+  const selectedAyahRef = useRef<number | null>(selectedAyahNumber);
+  selectedAyahRef.current = selectedAyahNumber;
 
   useEffect(() => {
     setActivePortionIdx(Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1)));
@@ -103,6 +159,37 @@ export function ReadModeView({
   useEffect(() => {
     setExpandedAltAyahs({});
   }, [surah.id]);
+
+  useEffect(() => {
+    hasUserScrolledRef.current = false;
+    setSelectedAyahNumber(resolveInitialSelectedAyah(activePortionIdx, focusAyahNumber));
+  }, [activePortionIdx, focusAyahNumber, resolveInitialSelectedAyah]);
+
+  useEffect(() => {
+    if (!focusAyahNumber) return;
+    const el = document.getElementById(`read-ayah-${surah.id}-${focusAyahNumber}`);
+    if (!el) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    suppressScrollSpyUntilRef.current = performance.now() + (prefersReduced ? 150 : 850);
+    setSelectedAyahNumber(focusAyahNumber);
+    el.scrollIntoView({
+      behavior: prefersReduced ? 'auto' : 'smooth',
+      block: 'center',
+    });
+  }, [focusAyahNumber, surah.id, activePortionIdx]);
+
+  const selectPortion = (nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(surah.portions.length - 1, nextIdx));
+    suppressScrollSpyUntilRef.current = performance.now() + 450;
+    setActivePortionIdx(clamped);
+    onPortionChange?.(clamped);
+    if (typeof window !== 'undefined') {
+      const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+    }
+  };
 
   const toggleAltAyah = (ayahNumber: number) => {
     setExpandedAltAyahs((prev) => {
@@ -153,17 +240,112 @@ export function ReadModeView({
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    suppressScrollSpyUntilRef.current = performance.now() + (prefersReduced ? 150 : 850);
+    setSelectedAyahNumber(ayahNum);
     el.scrollIntoView({
       behavior: prefersReduced ? 'auto' : 'smooth',
       block: 'center',
     });
   }, [isPlayingPortion, playingKey, surah.id]);
 
+  // Scroll-spy: select the ayah currently in the user's reading focal band
   useEffect(() => {
-    if (currentPortion) {
-      onRecordReadPosition(surah.id, activePortionIdx, currentPortion.startAyah);
+    if (typeof window === 'undefined' || portionAyahs.length === 0) return;
+
+    let rafId: number | null = null;
+
+    const updateActiveAyahFromScroll = () => {
+      rafId = null;
+      if (performance.now() < suppressScrollSpyUntilRef.current) return;
+      hasUserScrolledRef.current = true;
+
+      let bestAyah: number | null = null;
+
+      if (window.scrollY <= 24) {
+        bestAyah = portionAyahs[0]?.n ?? null;
+      } else if (
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 24
+      ) {
+        bestAyah = portionAyahs[portionAyahs.length - 1]?.n ?? null;
+      } else {
+        const focalY = window.innerHeight * 0.35;
+        let bestDist = Number.POSITIVE_INFINITY;
+
+        for (const ayah of portionAyahs) {
+          const el = ayahRefs.current.get(ayah.n);
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= focalY && rect.bottom >= focalY) {
+            bestAyah = ayah.n;
+            break;
+          }
+          const dist =
+            focalY < rect.top ? rect.top - focalY : focalY - rect.bottom;
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestAyah = ayah.n;
+          }
+        }
+      }
+
+      if (bestAyah !== null && bestAyah !== selectedAyahRef.current) {
+        setSelectedAyahNumber(bestAyah);
+      }
+    };
+
+    const onScrollOrResize = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateActiveAyahFromScroll);
+    };
+
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [portionAyahs]);
+
+  // Persist the selected ayah (debounced with flush on unmount/change)
+  useEffect(() => {
+    if (!currentPortion || selectedAyahNumber === null) return;
+    if (
+      selectedAyahNumber < currentPortion.startAyah ||
+      selectedAyahNumber > currentPortion.endAyah
+    ) {
+      return;
     }
-  }, [activePortionIdx, currentPortion, onRecordReadPosition, surah.id]);
+
+    const recordKey = `${surah.id}:${activePortionIdx}:${selectedAyahNumber}`;
+    if (recordKey === lastRecordedRef.current) return;
+
+    let flushed = false;
+    const flush = () => {
+      if (flushed) return;
+      flushed = true;
+      lastRecordedRef.current = recordKey;
+      onRecordReadPosition(surah.id, activePortionIdx, selectedAyahNumber);
+      onActiveAyahChange?.(selectedAyahNumber);
+    };
+
+    const timer = window.setTimeout(flush, 200);
+    return () => {
+      window.clearTimeout(timer);
+      flush();
+    };
+  }, [
+    activePortionIdx,
+    currentPortion,
+    onActiveAyahChange,
+    onRecordReadPosition,
+    selectedAyahNumber,
+    surah.id,
+  ]);
 
   const featuredInfo = currentPortion
     ? FEATURED_PORTIONS[`${surah.id}:${currentPortion.rukuNo}`]
@@ -171,6 +353,33 @@ export function ReadModeView({
   const isPortionDone = currentPortion
     ? Boolean(progress.completedPortions[`${surah.id}:${currentPortion.rukuNo}`])
     : false;
+
+  // Auto-mark portion/surah read when scrolling/tapping reaches the final ayah
+  useEffect(() => {
+    if (!currentPortion || isPortionDone) return;
+    if (!hasUserScrolledRef.current) return;
+    if (selectedAyahNumber === currentPortion.endAyah) {
+      onMarkPortionComplete(surah.id, currentPortion.rukuNo, surah.portions.length);
+    }
+  }, [
+    currentPortion,
+    isPortionDone,
+    onMarkPortionComplete,
+    selectedAyahNumber,
+    surah.id,
+    surah.portions.length,
+  ]);
+
+  // Auto-mark short surahs/portions that fit completely inside the viewport
+  useEffect(() => {
+    if (!currentPortion || isPortionDone || typeof window === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      if (document.documentElement.scrollHeight <= window.innerHeight + 48) {
+        onMarkPortionComplete(surah.id, currentPortion.rukuNo, surah.portions.length);
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [currentPortion, isPortionDone, onMarkPortionComplete, surah.id, surah.portions.length]);
 
   const isIndopak = settings.script === 'indopak';
   const quranFontClass = isIndopak ? 'font-quran-indopak' : 'font-quran-uthmani';
@@ -237,7 +446,7 @@ export function ReadModeView({
                 <button
                   key={portion.rukuNo}
                   type="button"
-                  onClick={() => setActivePortionIdx(idx)}
+                  onClick={() => selectPortion(idx)}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                     active
                       ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
@@ -363,6 +572,8 @@ export function ReadModeView({
         {portionAyahs.map((ayah, ayahIdx) => {
           const ayahAudioKey = `ayah:${surah.id}:${ayah.n}`;
           const isPlayingThisAyah = playingKey === ayahAudioKey;
+          const isSelectedAyah = selectedAyahNumber === ayah.n;
+          const isHighlightedCard = isPlayingThisAyah || isSelectedAyah;
           const isAltExpanded = Boolean(expandedAltAyahs[ayah.n]);
           const showSecondary = settings.showBothTranslations || isAltExpanded;
           const enText = enMap?.[String(ayah.n)] ?? '';
@@ -371,18 +582,43 @@ export function ReadModeView({
           return (
             <article
               key={ayah.n}
+              ref={(node) => {
+                if (node) {
+                  ayahRefs.current.set(ayah.n, node);
+                } else {
+                  ayahRefs.current.delete(ayah.n);
+                }
+              }}
               id={`read-ayah-${surah.id}-${ayah.n}`}
-              className={`rounded-3xl border bg-[var(--bg-surface)] p-4 shadow-xs transition sm:p-6 ${
-                isPlayingThisAyah
-                  ? 'border-[var(--accent-emerald)]/60'
-                  : 'border-[var(--border-subtle)]'
+              aria-current={isSelectedAyah ? 'location' : undefined}
+              onClick={() => {
+                hasUserScrolledRef.current = true;
+                setSelectedAyahNumber(ayah.n);
+              }}
+              className={`rounded-3xl border p-4 transition sm:p-6 ${
+                isHighlightedCard
+                  ? 'border-[var(--accent-emerald)] bg-[color-mix(in_srgb,var(--accent-emerald-soft)_28%,var(--bg-surface))] shadow-sm ring-1 ring-[var(--accent-emerald)]/30'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs'
               }`}
             >
               {/* Ayah Toolbar */}
               <div className="flex items-center justify-between gap-2 pb-3">
-                <span className="inline-flex items-center rounded-lg bg-[var(--bg-surface-muted)] px-2.5 py-1 text-xs font-bold text-[var(--text-secondary)]">
-                  {surah.id}:{ayah.n}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                      isSelectedAyah
+                        ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
+                        : 'bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {surah.id}:{ayah.n}
+                  </span>
+                  {isSelectedAyah ? (
+                    <span className="text-[11px] font-semibold text-[var(--accent-emerald)]">
+                      Reading
+                    </span>
+                  ) : null}
+                </div>
 
                 <div className="flex items-center gap-1.5">
                   {!settings.showBothTranslations ? (
@@ -448,6 +684,18 @@ export function ReadModeView({
                     <Hand className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
                     <span className="hidden sm:inline">Glide</span>
                   </button>
+
+                  {onShareAyah ? (
+                    <button
+                      type="button"
+                      onClick={() => onShareAyah(ayah)}
+                      aria-label={`Share ayah ${surah.id}:${ayah.n} card`}
+                      title="Share WhatsApp / Story card"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -584,7 +832,13 @@ export function ReadModeView({
                               ) : null}
                             </span>
                           ) : null}
-                          <span className="whitespace-pre">
+                          <span
+                            className={`whitespace-pre ${
+                              isIndopak && endsWithIndopakWaqf(word.ti || word.t)
+                                ? 'pe-[0.2em]'
+                                : ''
+                            }`}
+                          >
                             <ArabicWord
                               word={word}
                               script={settings.script}
@@ -669,56 +923,110 @@ export function ReadModeView({
         })}
       </section>
 
-      {/* Portion Completion & Next Portion Bar */}
-      {currentPortion ? (
+      {/* Portion Navigation Bar (for multi-portion surahs) */}
+      {currentPortion && surah.portions.length > 1 ? (
         <section className="flex flex-col items-stretch justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-center">
+          <div className="inline-flex items-center gap-2 text-xs font-bold sm:text-sm">
+            {isPortionDone ? (
+              <span className="inline-flex items-center gap-1.5 text-[var(--accent-emerald)]">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Portion {currentPortion.rukuNo} Read</span>
+              </span>
+            ) : (
+              <span className="text-[var(--text-secondary)]">
+                Ayah {selectedAyahNumber ?? currentPortion.startAyah} of {currentPortion.endAyah}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 sm:justify-end">
+            <button
+              type="button"
+              disabled={activePortionIdx === 0}
+              onClick={() => selectPortion(activePortionIdx - 1)}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
+            >
+              Prev Portion
+            </button>
+            <button
+              type="button"
+              disabled={activePortionIdx >= surah.portions.length - 1}
+              onClick={() => {
+                onMarkPortionComplete(surah.id, currentPortion.rukuNo, surah.portions.length);
+                selectPortion(activePortionIdx + 1);
+              }}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
+            >
+              Next Portion
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Next Surah Header (always visible at the end of a surah) */}
+      {currentPortion && activePortionIdx >= surah.portions.length - 1 ? (
+        nextSurah && onOpenNextSurah ? (
           <button
             type="button"
-            onClick={() =>
-              onTogglePortionComplete(surah.id, currentPortion.rukuNo, surah.portions.length)
-            }
-            className={`inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-xs font-bold transition sm:text-sm ${
-              isPortionDone
-                ? 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]'
-                : 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)] shadow-xs hover:opacity-95'
-            }`}
+            onClick={() => {
+              onMarkPortionComplete(surah.id, currentPortion.rukuNo, surah.portions.length);
+              onOpenNextSurah();
+            }}
+            className="group w-full overflow-hidden rounded-3xl border border-[var(--accent-emerald)]/60 bg-[var(--bg-surface)] text-left shadow-xs transition hover:border-[var(--accent-emerald)] hover:shadow-md"
           >
-            {isPortionDone ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Portion {currentPortion.rukuNo} Completed</span>
-              </>
-            ) : (
-              <>
-                <Circle className="h-4 w-4" />
-                <span>Mark Portion {currentPortion.rukuNo} Read</span>
-              </>
-            )}
-          </button>
-
-          {surah.portions.length > 1 ? (
-            <div className="flex items-center justify-between gap-2 sm:justify-end">
-              <button
-                type="button"
-                disabled={activePortionIdx === 0}
-                onClick={() => setActivePortionIdx((i) => Math.max(0, i - 1))}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
-              >
-                Prev Portion
-              </button>
-              <button
-                type="button"
-                disabled={activePortionIdx >= surah.portions.length - 1}
-                onClick={() =>
-                  setActivePortionIdx((i) => Math.min(surah.portions.length - 1, i + 1))
-                }
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
-              >
-                Next Portion
-              </button>
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--accent-emerald-soft)_45%,var(--bg-surface))] px-5 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-emerald)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-emerald-fg)]">
+                  Next Surah
+                </span>
+                {isPortionDone ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-emerald-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-emerald)]">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Surah Completed
+                  </span>
+                ) : null}
+              </div>
+              <span className="text-[11px] font-semibold text-[var(--accent-emerald)]">
+                Tap to continue reading
+              </span>
             </div>
-          ) : null}
-        </section>
+            <div className="flex items-center justify-between gap-4 p-5">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-emerald-soft)] text-sm font-extrabold text-[var(--accent-emerald)]">
+                  {nextSurah.id}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="truncate text-base font-extrabold text-[var(--text-primary)] group-hover:text-[var(--accent-emerald)] sm:text-lg">
+                    Surah {nextSurah.nameSimple}
+                  </h3>
+                  <p className="truncate text-xs text-[var(--text-secondary)]">
+                    {nextSurah.translationName} · {nextSurah.versesCount} Ayahs ·{' '}
+                    {nextSurah.portionsCount}{' '}
+                    {nextSurah.portionsCount === 1 ? 'portion' : 'portions'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-3">
+                <span className="font-quran text-2xl text-[var(--accent-emerald)] sm:text-3xl">
+                  {nextSurah.nameArabic}
+                </span>
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)] transition group-hover:translate-x-0.5">
+                  <ArrowRight className="h-4 w-4" />
+                </span>
+              </div>
+            </div>
+          </button>
+        ) : !nextSurah ? (
+          <div className="rounded-3xl border border-[var(--accent-emerald)]/50 bg-[var(--accent-emerald-soft)]/50 p-5 text-center">
+            <p className="text-sm font-extrabold text-[var(--text-primary)]">
+              Surah {surah.nameSimple} Completed
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Mubarak! You have reached the end of the Quran (Surah An-Nas).
+            </p>
+          </div>
+        ) : null
       ) : null}
     </main>
   );

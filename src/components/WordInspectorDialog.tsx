@@ -1,4 +1,4 @@
-import { Volume2, Loader2 } from 'lucide-react';
+import { Loader2, Share2, Volume2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { ArabicWord } from './ArabicWord';
 import { WordClusterDrill } from './WordClusterDrill';
@@ -23,6 +23,7 @@ interface WordInspectorDialogProps {
   playingKey: string | null;
   isLoadingAudio: boolean;
   onPlayWord: (audioUrl: string, startMs: number, endMs: number, wordKey: string) => void;
+  onShareWord?: () => void;
 }
 
 export function WordInspectorDialog({
@@ -42,6 +43,7 @@ export function WordInspectorDialog({
   playingKey,
   isLoadingAudio,
   onPlayWord,
+  onShareWord,
 }: WordInspectorDialogProps) {
   if (!word) {
     return (
@@ -76,19 +78,34 @@ export function WordInspectorDialog({
           </p>
           <p className="text-xs text-[var(--text-secondary)]">{word.en || '—'}</p>
 
-          <button
-            type="button"
-            onClick={() => onPlayWord(audioUrl, word.a0, word.a1, wordKey)}
-            disabled={!audioUrl || word.a0 < 0}
-            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-4 py-2 text-xs font-semibold text-[var(--accent-emerald-fg)] transition hover:opacity-95 disabled:opacity-50"
-          >
-            {isPlayingThis && isLoadingAudio ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5" />
-            )}
-            <span>{isPlayingThis ? 'Playing Qari Audio...' : `Listen (${reciter.shortName})`}</span>
-          </button>
+          <div className="mt-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onPlayWord(audioUrl, word.a0, word.a1, wordKey)}
+              disabled={!audioUrl || word.a0 < 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-4 py-2 text-xs font-semibold text-[var(--accent-emerald-fg)] transition hover:opacity-95 disabled:opacity-50"
+            >
+              {isPlayingThis && isLoadingAudio ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+              <span>{isPlayingThis ? 'Playing Qari Audio...' : `Listen (${reciter.shortName})`}</span>
+            </button>
+
+            {onShareWord ? (
+              <button
+                type="button"
+                onClick={onShareWord}
+                aria-label="Share word reflection card"
+                title="Share WhatsApp / Story card"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>Share</span>
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <WordClusterDrill

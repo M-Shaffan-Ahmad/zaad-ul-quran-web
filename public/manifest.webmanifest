@@ -1,0 +1,18 @@
+{
+  "name": "Zaad ul Quran (زاد القرآن)",
+  "short_name": "Zaad ul Quran",
+  "description": "Read, understand the Quran in clean Roman Urdu, track your journey, and practice silent Finger-Glide Tajweed.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d1514",
+  "theme_color": "#0f6d52",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

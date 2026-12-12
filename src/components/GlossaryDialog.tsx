@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, Sparkles, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Share2, Sparkles, X } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { getUrduForWord, PATTERN_URDU, type GlossaryEntry } from '../data/romanGlossary';
 import type { SavedWordItem } from '../types/quran';
@@ -12,6 +12,13 @@ interface GlossaryDialogProps {
   savedWords: Record<string, SavedWordItem>;
   onToggleSave: (item: Omit<SavedWordItem, 'savedAt'>) => void;
   onSelectVariant: (variantWord: string) => void;
+  onShareWord?: (payload: {
+    roman: string;
+    urdu: string;
+    english: string;
+    simpleRo: string;
+    nuance: string;
+  }) => void;
 }
 
 export function GlossaryDialog({
@@ -22,6 +29,7 @@ export function GlossaryDialog({
   savedWords,
   onToggleSave,
   onSelectVariant,
+  onShareWord,
 }: GlossaryDialogProps) {
   // Preserve last content briefly while bottom-sheet exit animation finishes
   const [cached, setCached] = useState<{ entry: GlossaryEntry; matchedWord?: string } | null>(
@@ -74,6 +82,26 @@ export function GlossaryDialog({
             </span>
 
             <div className="flex items-center gap-2">
+              {onShareWord ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShareWord({
+                      roman: displayRoman,
+                      urdu: displayUrdu,
+                      english: activeEntry.english,
+                      simpleRo: activeEntry.simpleRo,
+                      nuance: activeEntry.nuance,
+                    })
+                  }
+                  aria-label={`Share ${displayRoman} card`}
+                  title="Share WhatsApp / Story card"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 onClick={() =>

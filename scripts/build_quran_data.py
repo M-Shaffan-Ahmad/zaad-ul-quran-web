@@ -381,20 +381,25 @@ HTML_TAG_RE = re.compile(r'<[^>]+>')
 SPACE_BEFORE_PUNCT_RE = re.compile(r'\s+([,.;:!?])')
 BIDI_CONTROL_RE = re.compile(r'[\u202A-\u202E\u2066-\u2069]')
 DIGITS_BEFORE_DISPUTED_EOA_RE = re.compile(r'\s*[\u0660-\u0669\u06F0-\u06F9]+\s*\u08e2')
-DISPUTED_EOA_MARKS_RE = re.compile(
-    r'\u08e2(?:[ \t]*[\u0614\u0615\u0617\u06D6-\u06DC\u06E2\u08D7-\u08DF])+'
+COMBINING_WAQF_CLASS = (
+    r'\u0614\u0615\u0617\u06D6-\u06DC\u06E0\u08D6-\u08D8\u08DA-\u08DC\u08DE-\u08E0'
+)
+SPACE_BEFORE_WAQF_RE = re.compile(rf'[ \t]+(?=[{COMBINING_WAQF_CLASS}])')
+SPACE_AFTER_HIGH_SEEN_RE = re.compile(r'(?<=\u06DC)[ \t]+(?=[\u064B-\u065F\u0670])')
+SPACE_AFTER_WAQF_END_RE = re.compile(
+    rf'(?<=[{COMBINING_WAQF_CLASS}\u08E2])[ \t]+(?=(?:</rule>)*$)'
 )
 
 
 def sanitize_indopak_text(text: str) -> str:
-    """Strip stray bidi/digit artifacts and keep waqf marks directly attached to U+08E2."""
+    """Strip stray bidi/digit artifacts and attach combining waqf marks to their base."""
     if not text:
         return ''
     text = BIDI_CONTROL_RE.sub('', text)
     text = DIGITS_BEFORE_DISPUTED_EOA_RE.sub(' \u08e2', text)
-    text = DISPUTED_EOA_MARKS_RE.sub(lambda m: re.sub(r'[ \t]+', '', m.group(0)), text)
-    if '\u08e2' in text:
-        text = re.sub(r'[ \t]+$', '', text)
+    text = SPACE_BEFORE_WAQF_RE.sub('', text)
+    text = SPACE_AFTER_HIGH_SEEN_RE.sub('', text)
+    text = SPACE_AFTER_WAQF_END_RE.sub('', text)
     return text
 
 
@@ -590,6 +595,19 @@ def main() -> None:
 
                 for word_no, qpc_raw_text in raw_words:
                     qpc_clusters, qpc_rules_raw = extract_clusters_and_rules(qpc_raw_text)
+                    # Fallback: ensure Madd Lazim (maddah U+0653 followed by shaddah/sukoon) is tagged
+                    for ci, (ctext, crule) in enumerate(qpc_clusters):
+                        if crule is None and '\u0653' in ctext:
+                            nxt_text = qpc_clusters[ci + 1][0] if ci + 1 < len(qpc_clusters) else ''
+                            nxt2_text = (
+                                qpc_clusters[ci + 2][0]
+                                if ci + 2 < len(qpc_clusters) and first_base_char(nxt_text) == 'ل'
+                                else ''
+                            )
+                            if any(m in nxt_text or m in nxt2_text for m in ('\u0651', '\u0652', '\u06e1')):
+                                qpc_clusters[ci] = (ctext, 'madda_necessary')
+                                if 'madda_necessary' not in qpc_rules_raw:
+                                    qpc_rules_raw.append('madda_necessary')
                     qpc_plain = RULE_TAG_STRIP.sub('', qpc_raw_text)
                     letters = len(ARABIC_LETTER_PATTERN.findall(qpc_plain))
                     if letters == 0:
