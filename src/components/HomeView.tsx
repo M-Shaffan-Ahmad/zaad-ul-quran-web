@@ -8,14 +8,12 @@ import {
 import {
   ArrowRight,
   BookOpenCheck,
-  CheckCircle2,
-  Download,
+  Check,
   Flame,
   Hand,
   Search,
   Trash2,
   WifiOff,
-  X,
 } from 'lucide-react';
 import { HomeGlidePreview } from './HomeGlidePreview';
 import { ModalDialog } from './ModalDialog';
@@ -38,8 +36,6 @@ interface HomeViewProps {
   onToggleSaveWord: (item: Omit<SavedWordItem, 'savedAt'>) => void;
   wordBankOpen: boolean;
   onWordBankOpenChange: (open: boolean) => void;
-  onDismissBackupPrompt: () => void;
-  onQuickExportBackup: () => void;
   onOpenBackupSettings: () => void;
 }
 
@@ -53,8 +49,6 @@ export function HomeView({
   onToggleSaveWord,
   wordBankOpen,
   onWordBankOpenChange,
-  onDismissBackupPrompt,
-  onQuickExportBackup,
   onOpenBackupSettings,
 }: HomeViewProps) {
   const [query, setQuery] = useState('');
@@ -148,9 +142,9 @@ export function HomeView({
   const hasCompletedPortion = stats.completedPortions > 0;
 
   return (
-    <main className="home-shell mx-auto max-w-5xl space-y-8 px-4 pb-14 sm:px-6">
+    <main className="home-shell">
       <section aria-labelledby="home-hero-title" className="home-hero relative">
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(400px,1fr)] lg:items-center lg:gap-12">
+        <div className="mx-auto grid max-w-[1180px] gap-10 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(400px,1fr)] lg:items-center lg:gap-12">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="text-[10px] font-bold tracking-[0.12em] text-[var(--accent-emerald)] uppercase opacity-[0.72]">
@@ -230,238 +224,216 @@ export function HomeView({
         </div>
       </section>
 
-      {hasCompletedPortion ? (
-        <section
-          aria-label="Your reading journey"
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-[var(--border-subtle)]/70 py-3 text-[11px] font-medium text-[var(--text-secondary)]"
-        >
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-gold)]">
-            <Flame className="h-3.5 w-3.5" />
-            {progress.streakDays} day streak
-          </span>
-          <span>{stats.completedPortions} / {stats.totalPortions} portions read</span>
-          <span>{stats.completedSurahs} Surahs completed</span>
-          <span>{stats.tajweedAyahsPracticed} Tajweed ayahs practiced</span>
-        </section>
-      ) : null}
-
-      {shouldPromptBackup ? (
-        <section
-          aria-label="Backup progress prompt"
-          className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--accent-gold)]/45 bg-[var(--accent-gold-soft)] px-4 py-3.5 sm:flex-row sm:items-center"
-        >
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-xs font-extrabold text-[var(--text-primary)]">
-              Back up your streak &amp; Word Bank
-            </p>
-            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              Keep your progress safe locally (Cloud Sync with Google/Apple coming soon).
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={onQuickExportBackup}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-emerald)] px-3 py-2 text-xs font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-95"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Export Backup</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBackupSettings}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              Manage
-            </button>
-            <button
-              type="button"
-              onClick={onDismissBackupPrompt}
-              aria-label="Dismiss backup reminder"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </section>
-      ) : null}
-
-      <ModalDialog
-        open={wordBankOpen}
-        onClose={() => onWordBankOpenChange(false)}
-        title="My Saved Word Bank"
-        subtitle={`${savedWordsList.length} Quranic ${savedWordsList.length === 1 ? 'word' : 'words'} bookmarked`}
-      >
-        {savedWordsList.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 text-center text-xs leading-relaxed text-[var(--text-secondary)]">
-            Tap any highlighted Roman Urdu word while reading and press{' '}
-            <strong className="text-[var(--text-primary)]">Save word</strong> to build your
-            personal Quran vocabulary list.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {savedWordsList.map((item) => (
-              <div
-                key={item.key}
-                className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-sm font-bold text-[var(--text-primary)]">
-                      {item.roman}
-                    </span>
-                    <span dir="rtl" className="font-urdu text-lg text-[var(--accent-emerald)]">
-                      {item.urdu}
-                    </span>
-                  </div>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {item.simpleRo}
-                  </p>
-                </div>
+      <div className="mx-auto mt-8 max-w-[1180px] space-y-8 px-4 pb-14 sm:px-6">
+          {hasCompletedPortion ? (
+          <section
+            aria-label="Your reading journey"
+            className="border-y border-[var(--border-subtle)]/70 py-3"
+          >
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-medium text-[var(--text-secondary)]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-gold)]">
+                <Flame className="h-3.5 w-3.5" />
+                {progress.streakDays} {progress.streakDays === 1 ? 'day' : 'days'} in a row
+              </span>
+              <span>{stats.completedPortions} / {stats.totalPortions} portions read</span>
+              <span>{stats.completedSurahs} Surahs completed</span>
+              <span>{stats.tajweedAyahsPracticed} Tajweed ayahs practiced</span>
+              {shouldPromptBackup ? (
                 <button
                   type="button"
-                  onClick={() => onToggleSaveWord(item)}
-                  aria-label={`Remove ${item.roman} from saved words`}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--accent-rose-soft)] hover:text-[var(--accent-rose)]"
+                  onClick={onOpenBackupSettings}
+                  aria-label="Open backup settings"
+                  title="Open Settings to download or restore a backup file"
+                  className="mt-1 inline-flex items-center text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:text-[var(--accent-emerald)] sm:mt-0 sm:ml-auto"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  Back up progress
                 </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </ModalDialog>
-
-      <section id="surah-library" aria-label="Surah library" className="scroll-mt-24 space-y-4">
-        <div className="surah-toolbar flex flex-col rounded-[18px] p-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search Surah, meaning, or #..."
-              aria-label="Search Surahs"
-              className="h-11 w-full rounded-xl border border-transparent bg-transparent py-2.5 pr-10 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-sm"
-            />
-            <kbd className="pointer-events-none absolute top-1/2 right-3 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-1 font-sans text-[10px] font-semibold text-[var(--text-muted)]" aria-hidden="true">
-              /
-            </kbd>
-          </div>
-
-          <span className="surah-toolbar-divider hidden sm:block" aria-hidden="true" />
-          <div className="relative mt-1 flex w-full rounded-xl bg-[var(--bg-surface-muted)]/65 p-1 sm:mt-0 sm:w-auto sm:min-w-[350px]" role="group" aria-label="Filter Surahs">
-            <div className="pointer-events-none absolute inset-1" aria-hidden="true">
-              <span
-                className="home-filter-indicator block h-full w-1/4 rounded-lg bg-[var(--accent-emerald)]"
-                style={{ transform: `translate3d(${activeFilterIndex * 100}%, 0, 0)` }}
-              />
+              ) : null}
             </div>
-            {filterPills.map((pill) => {
-              const active = filter === pill.key;
-              return (
-                <button
-                  key={pill.key}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFilter(pill.key)}
-                  className={`relative z-[1] flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                    active
-                      ? 'text-[var(--accent-emerald-fg)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+              Complete portions, practice Tajweed, or save words on consecutive days to build your
+              streak.
+            </p>
+          </section>
+        ) : null}
 
-        {/* Surah Grid */}
-        {filteredSurahs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
-            No Surahs match your current filter. Try switching to &ldquo;All 114 Surahs&rdquo;.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {filteredSurahs.map((surah, index) => {
-              const donePortions = surahDonePortions[surah.id] ?? 0;
-              const isComplete = Boolean(progress.completedSurahs[surah.id]);
-              const pct =
-                surah.portionsCount > 0
-                  ? Math.round((donePortions / surah.portionsCount) * 100)
-                  : 0;
-              const distinction =
-                surah.id === 67
-                  ? 'Sunnah tonight'
-                  : surah.id === 18
-                    ? 'Friday Sunnah'
-                    : null;
-
-              return (
-                <button
-                  key={`${filter}:${surah.id}`}
-                  type="button"
-                  onClick={() => {
-                    if (progress.lastRead?.surahId === surah.id) {
-                      onOpenSurah(
-                        surah.id,
-                        'read',
-                        progress.lastRead.portionIndex,
-                        progress.lastRead.ayahNumber
-                      );
-                    } else {
-                      onOpenSurah(surah.id, 'read', 0);
-                    }
-                  }}
-                  className={`surah-card group flex flex-col justify-between p-[18px] text-left ${
-                    index < 8 ? 'surah-card-enter' : ''
-                  }`}
-                  style={{ '--i': Math.min(index, 7) } as CSSProperties}
+        <ModalDialog
+          open={wordBankOpen}
+          onClose={() => onWordBankOpenChange(false)}
+          title="My Saved Word Bank"
+          subtitle={`${savedWordsList.length} Quranic ${savedWordsList.length === 1 ? 'word' : 'words'} bookmarked`}
+        >
+          {savedWordsList.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 text-center text-xs leading-relaxed text-[var(--text-secondary)]">
+              Tap any highlighted Roman Urdu word while reading and press{' '}
+              <strong className="text-[var(--text-primary)]">Save word</strong> to build your
+              personal Quran vocabulary list.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {savedWordsList.map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5"
                 >
-                  <div className="flex w-full items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className={`surah-number-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border text-xs font-extrabold ${
-                          isComplete
-                            ? 'border-transparent bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                            : 'border-transparent bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <span className="surah-number-value">
-                          {isComplete ? <CheckCircle2 className="h-4 w-4" /> : surah.id}
-                        </span>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-sm font-bold text-[var(--text-primary)]">
+                        {item.roman}
                       </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <h2 className="text-sm font-bold text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-emerald)]">
-                            {surah.nameSimple}
-                          </h2>
-                          {distinction ? (
-                            <span className="text-[9px] font-bold tracking-[0.1em] text-[var(--accent-gold)] uppercase">
-                              {distinction}
-                            </span>
-                          ) : null}
+                      <span dir="rtl" className="font-urdu text-lg text-[var(--accent-emerald)]">
+                        {item.urdu}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {item.simpleRo}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleSaveWord(item)}
+                    aria-label={`Remove ${item.roman} from saved words`}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--accent-rose-soft)] hover:text-[var(--accent-rose)]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </ModalDialog>
+
+        <section id="surah-library" aria-label="Surah library" className="scroll-mt-24 space-y-4">
+          <div className="surah-toolbar flex flex-col rounded-[18px] p-2 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search Surah, meaning, or #..."
+                aria-label="Search Surahs"
+                className="h-11 w-full rounded-xl border border-transparent bg-transparent py-2.5 pr-10 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-sm"
+              />
+              <kbd className="pointer-events-none absolute top-1/2 right-3 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-1 font-sans text-[10px] font-semibold text-[var(--text-muted)]" aria-hidden="true">
+                /
+              </kbd>
+            </div>
+
+            <span className="surah-toolbar-divider hidden sm:block" aria-hidden="true" />
+            <div className="filter-track relative mt-1 w-full sm:mt-0 sm:w-auto sm:min-w-[350px]" role="group" aria-label="Filter Surahs">
+              <div className="pointer-events-none absolute inset-1" aria-hidden="true">
+                <span
+                  className="home-filter-indicator block h-full rounded-full bg-[var(--accent-emerald)]"
+                  style={{ transform: `translate3d(calc(${activeFilterIndex} * (100% + 2px)), 0, 0)` }}
+                />
+              </div>
+              {filterPills.map((pill) => {
+                const active = filter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilter(pill.key)}
+                    className={`relative z-[1] flex-1 rounded-full px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      active
+                        ? 'text-[var(--accent-emerald-fg)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Surah Grid */}
+          {filteredSurahs.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
+              No Surahs match your current filter. Try switching to &ldquo;All 114 Surahs&rdquo;.
+            </div>
+          ) : (
+            <div className="surah-grid">
+              {filteredSurahs.map((surah, index) => {
+                const donePortions = surahDonePortions[surah.id] ?? 0;
+                const isComplete = Boolean(progress.completedSurahs[surah.id]);
+                const pct =
+                  surah.portionsCount > 0
+                    ? Math.round((donePortions / surah.portionsCount) * 100)
+                    : 0;
+                const distinction =
+                  surah.id === 67
+                    ? 'Sunnah tonight'
+                    : surah.id === 18
+                      ? 'Friday Sunnah'
+                      : null;
+
+                return (
+                  <button
+                    key={`${filter}:${surah.id}`}
+                    type="button"
+                    onClick={() => {
+                      if (progress.lastRead?.surahId === surah.id) {
+                        onOpenSurah(
+                          surah.id,
+                          'read',
+                          progress.lastRead.portionIndex,
+                          progress.lastRead.ayahNumber
+                        );
+                      } else {
+                        onOpenSurah(surah.id, 'read', 0);
+                      }
+                    }}
+                    className={`surah-card group ${index < 8 ? 'surah-card-enter' : ''}`}
+                    style={{ '--i': Math.min(index, 7) } as CSSProperties}
+                  >
+                    <div className="flex w-full items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`surah-number-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border text-xs font-extrabold ${
+                            isComplete
+                              ? 'border-transparent bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
+                              : 'border-transparent bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <span className="surah-number-value">
+                            {isComplete ? <Check className="h-4 w-4" strokeWidth={2.5} /> : surah.id}
+                          </span>
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <h2 className="text-sm font-bold text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-emerald)]">
+                              {surah.nameSimple}
+                            </h2>
+                            {distinction ? (
+                              <span className="text-[9px] font-bold tracking-[0.1em] text-[var(--accent-gold)] uppercase">
+                                {distinction}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-[var(--text-secondary)]">
+                            {surah.translationName !== surah.nameSimple
+                              ? `${surah.translationName} · `
+                              : ''}
+                            {surah.versesCount} ayahs ·{' '}
+                            {donePortions > 0 ? `${donePortions}/` : ''}
+                            {surah.portionsCount}{' '}
+                            {surah.portionsCount === 1 ? 'portion' : 'portions'}
+                          </p>
                         </div>
-                        <p className="text-xs text-[var(--text-secondary)]">
-                          {surah.translationName} · {surah.versesCount} ayahs ·{' '}
-                          {surah.portionsCount}{' '}
-                          {surah.portionsCount === 1 ? 'portion' : 'portions'}
-                        </p>
                       </div>
+
+                      <span dir="rtl" lang="ar" className="surah-arabic-name font-surah shrink-0">
+                        {surah.nameArabic}
+                      </span>
                     </div>
 
-                    <span dir="rtl" lang="ar" className="surah-arabic-name font-surah shrink-0">
-                      {surah.nameArabic}
-                    </span>
-                  </div>
-
-                  {donePortions > 0 ? (
-                    <div className="mt-4 flex items-center gap-2.5">
+                    {!isComplete && donePortions > 0 && donePortions < surah.portionsCount ? (
                       <div
-                        className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-surface-muted)]"
+                        className="surah-card-progress"
                         role="progressbar"
                         aria-label={`${surah.nameSimple} portions completed`}
                         aria-valuemin={0}
@@ -469,21 +441,18 @@ export function HomeView({
                         aria-valuenow={donePortions}
                       >
                         <div
-                          className="h-full w-full origin-left rounded-full bg-[var(--accent-emerald)]"
+                          className="surah-card-progress-fill"
                           style={{ transform: `scaleX(${pct / 100})` }}
                         />
                       </div>
-                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                        {donePortions}/{surah.portionsCount}
-                      </span>
-                    </div>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
     </main>
   );
 }

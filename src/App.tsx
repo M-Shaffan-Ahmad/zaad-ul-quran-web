@@ -7,7 +7,10 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { WordInspectorDialog } from './components/WordInspectorDialog';
 import { GlossaryDialog } from './components/GlossaryDialog';
 import { ShareCardDialog } from './components/ShareCardDialog';
+import { TafsirDialog } from './components/TafsirDialog';
+import { SurahInfoDialog } from './components/SurahInfoDialog';
 import { useProgress } from './hooks/useProgress';
+import { useQuranId } from './hooks/useQuranId';
 import { useSettings } from './hooks/useSettings';
 import { useQuranAudio } from './hooks/useQuranAudio';
 import { useReciterAudioData } from './hooks/useReciterAudioData';
@@ -77,6 +80,8 @@ export function App() {
   } | null>(null);
   const [shareCardPayload, setShareCardPayload] =
     useState<ReflectionCardPayload | null>(null);
+  const [tafsirAyah, setTafsirAyah] = useState<AyahData | null>(null);
+  const [surahInfoOpen, setSurahInfoOpen] = useState(false);
 
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
@@ -86,14 +91,19 @@ export function App() {
     progress,
     anonProfile,
     shouldPromptBackup,
-    dismissBackupPrompt,
     markPortionComplete,
     recordReadPosition,
     recordTajweedPractice,
     toggleSavedWord,
+    toggleBookmarkedAyah,
+    mergeRemoteBookmarks,
     importProgress,
     resetProgress,
   } = useProgress();
+
+  const quranId = useQuranId({
+    onMergeRemoteBookmarks: mergeRemoteBookmarks,
+  });
 
   const {
     settings,
@@ -238,6 +248,8 @@ export function App() {
 
   // Load selected Surah JSON when selectedSurahId changes
   useEffect(() => {
+    setTafsirAyah(null);
+    setSurahInfoOpen(false);
     if (selectedSurahId === null) {
       setSurahData(null);
       return;
@@ -510,7 +522,7 @@ export function App() {
         }
         return {
           ok: true,
-          message: 'Backup restored! Portions, streak & Word Bank merged safely.',
+          message: 'Backup restored. Your progress, Word Bank, and settings were merged.',
         };
       } catch (err) {
         return {
@@ -633,6 +645,31 @@ export function App() {
     });
   }, [activeSurahData?.id, activeTab, currentSurahMeta, inspectedWord, selectedSurahId, settings.script]);
 
+  const handleRecordReadPosition = useCallback(
+    (surahId: number, portionIndex: number, ayahNumber: number) => {
+      recordReadPosition(surahId, portionIndex, ayahNumber);
+      quranId.syncReadingSessionToQf(surahId, ayahNumber);
+    },
+    [quranId, recordReadPosition]
+  );
+
+  const handleMarkPortionComplete = useCallback(
+    (surahId: number, rukuNo: number, totalPortions: number) => {
+      markPortionComplete(surahId, rukuNo, totalPortions);
+      const portion = activeSurahData?.portions.find((p) => p.rukuNo === rukuNo);
+      void quranId.syncActivityDayToQf(surahId, portion?.endAyah ?? 1);
+    },
+    [activeSurahData?.portions, markPortionComplete, quranId]
+  );
+
+  const handleToggleBookmarkAyah = useCallback(
+    (surahId: number, ayahNumber: number) => {
+      const nextBookmarked = toggleBookmarkedAyah(surahId, ayahNumber);
+      void quranId.syncBookmarkToQf(surahId, ayahNumber, nextBookmarked);
+    },
+    [quranId, toggleBookmarkedAyah]
+  );
+
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)]">
       <Header
@@ -645,6 +682,7 @@ export function App() {
         onPreviewGlide={() => handleHomeSectionNavigation('silent-glide-preview')}
         onOpenWordBank={() => setWordBankOpen(true)}
         savedWordsCount={Object.keys(progress.savedWords).length}
+        quranIdUser={quranId.isSignedIn ? quranId.session?.user ?? { sub: 'quran-id' } : null}
       />
 
       {indexError ? (
@@ -662,8 +700,6 @@ export function App() {
           onToggleSaveWord={toggleSavedWord}
           wordBankOpen={wordBankOpen}
           onWordBankOpenChange={setWordBankOpen}
-          onDismissBackupPrompt={dismissBackupPrompt}
-          onQuickExportBackup={handleExportBackup}
           onOpenBackupSettings={() => setSettingsOpen(true)}
         />
       ) : loadingSurah || !activeSurahData ? (
@@ -702,8 +738,8 @@ export function App() {
               void loadEnglishForSurah(selectedSurahId);
             }
           }}
-          onMarkPortionComplete={markPortionComplete}
-          onRecordReadPosition={recordReadPosition}
+          onMarkPortionComplete={handleMarkPortionComplete}
+          onRecordReadPosition={handleRecordReadPosition}
           onPlayAyah={playAyah}
           onPlayPortion={playPortion}
           onStopAudio={stopAudio}
@@ -715,6 +751,10 @@ export function App() {
           onJumpToTajweed={handleJumpToTajweed}
           onPortionChange={handlePortionChange}
           onShareAyah={handleShareAyah}
+          onOpenTafsir={(ayah) => setTafsirAyah(ayah)}
+          onOpenSurahInfo={() => setSurahInfoOpen(true)}
+          bookmarkedAyahs={progress.bookmarkedAyahs}
+          onToggleBookmarkAyah={handleToggleBookmarkAyah}
           nextSurah={nextSurahMeta}
           onOpenNextSurah={() => {
             if (nextSurahMeta) {
@@ -771,12 +811,24 @@ export function App() {
         onToggleHaptics={toggleHaptics}
         featuredSurahIds={featuredSurahIds}
         dataVersion={DATA_VERSION}
-        anonProfile={anonProfile}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
         onResetProgress={() => {
           resetProgress();
           setSettingsOpen(false);
+        }}
+        quranId={{
+          isSignedIn: quranId.isSignedIn,
+          isAuthLoading: quranId.isAuthLoading,
+          authError: quranId.authError,
+          configured: quranId.quranIdConfigured,
+          user: quranId.session?.user ?? null,
+          syncStatus: quranId.syncStatus,
+          lastSyncedAt: quranId.lastSyncedAt,
+          remoteStreakDays: quranId.remoteStreakDays,
+          onSignIn: () => void quranId.signInWithQuranId(),
+          onSignOut: quranId.signOutQuranId,
+          onSyncNow: () => void quranId.syncNow(progress),
         }}
       />
 
@@ -820,6 +872,24 @@ export function App() {
         payload={shareCardPayload}
         onClose={() => setShareCardPayload(null)}
       />
+
+      {activeSurahData ? (
+        <>
+          <TafsirDialog
+            open={Boolean(tafsirAyah)}
+            onClose={() => setTafsirAyah(null)}
+            surahId={activeSurahData.id}
+            surahName={activeSurahData.nameSimple}
+            ayah={tafsirAyah}
+            script={settings.script}
+          />
+          <SurahInfoDialog
+            open={surahInfoOpen}
+            onClose={() => setSurahInfoOpen(false)}
+            surah={activeSurahData}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

@@ -158,7 +158,7 @@ If a word lacks timestamps but its ayah has a valid duration, the generator inte
 
 ### 5.6 Write compact JSON
 
-JSON uses UTF-8, `ensure_ascii=False`, and compact separators. Surah metadata is shared between the index and full Surah payload. Reviewed Arabic display-name corrections live in `SURAH_NAME_ARABIC_OVERRIDES` (currently Surah 82, `الانفطار`) and are applied to both payloads. Reviewed full-ayah Roman corrections live in `AYAH_ROMAN_OVERRIDES`, keyed by `(surah, ayah)`; current entries cover spelling corrections in Ya-Sin 36:3, 12, 14, 16, 19, and 29. Reviewed word-by-word Roman corrections live in `WBW_ROMAN_OVERRIDES`, keyed by `(surah, ayah, word)`; these include the matching Ya-Sin word forms and separate `مَعَ` (`Ke saath`) from `الْعُسْرِ` (`Tangii / mushkil`) in Ash-Sharh 94:5. Featured status is generated for IDs:
+JSON uses UTF-8, `ensure_ascii=False`, and compact separators. Surah metadata is shared between the index and full Surah payload. Reviewed Arabic display-name corrections live in `SURAH_NAME_ARABIC_OVERRIDES` (currently Surah 78, `النبأ`, and Surah 82, `الانفطار`) and are applied to both payloads. Reviewed full-ayah Roman corrections live in `AYAH_ROMAN_OVERRIDES`, keyed by `(surah, ayah)`; current entries cover spelling corrections in Ya-Sin 36:3, 12, 14, 16, 19, and 29. Reviewed word-by-word Roman corrections live in `WBW_ROMAN_OVERRIDES`, keyed by `(surah, ayah, word)`; these include the matching Ya-Sin word forms and separate `مَعَ` (`Ke saath`) from `الْعُسْرِ` (`Tangii / mushkil`) in Ash-Sharh 94:5. Featured status is generated for IDs:
 
 ```text
 1, 18, 36, 55, 56, 67, and every ID from 78 through 114

@@ -26,7 +26,7 @@ OUT_TRANS_UR = OUT_DATA / 'trans' / 'ur'
 OUT_FONTS = OUT_ROOT / 'fonts'
 
 FEATURED_SURAHS = {1, 18, 36, 55, 56, 67, *range(78, 115)}
-SURAH_NAME_ARABIC_OVERRIDES = {82: 'الانفطار'}
+SURAH_NAME_ARABIC_OVERRIDES = {78: 'النبأ', 82: 'الانفطار'}
 AYAH_ROMAN_OVERRIDES = {
     (36, 3): 'Bilaa-shuba tu yaqiinan bheje huay logon mein se hai.',
     (36, 12): "Be shak ham hii murdon ko zinda karte hain aur ham likh rahe hain jo 'amal unhon ne aage bheje aur un ke chhore huay nishaan bhii aur jo bhii chiiz hai ham ne usse ek waazeh kitaab mein zabt kar rakhaa hai.",

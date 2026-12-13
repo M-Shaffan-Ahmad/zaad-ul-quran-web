@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getReciterById, type ReciterId } from '../data/reciters';
 import type { AyahData, SurahData, WordData } from '../types/quran';
+import { fetchAuthenticatedReciterAudio } from '../utils/quranFoundationApi';
 import { computePhoneticUnits } from '../utils/tajweedTiming';
 
-export type ReciterTimingSource = 'bundled' | 'reciter-api' | 'fallback';
+export type ReciterTimingSource = 'bundled' | 'qf-content-api' | 'reciter-api' | 'fallback';
 
 interface QdcVerseTiming {
   verse_key: string;
@@ -170,7 +171,7 @@ export function useReciterAudioData({
       setResolvedSurah(cached);
       setIsLoadingReciter(false);
       setReciterError(null);
-      setTimingSource('reciter-api');
+      setTimingSource('qf-content-api');
       return;
     }
 
@@ -180,16 +181,33 @@ export function useReciterAudioData({
     // Keep current surah visible while loading to prevent layout flicker
     setResolvedSurah(surah);
 
-    fetch(
-      `https://api.qurancdn.com/api/qdc/audio/reciters/${reciter.qdcId}/audio_files?chapter=${surah.id}&segments=true`,
-      { signal: controller.signal }
-    )
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<QdcAudioResponse>;
-      })
-      .then((payload) => {
+    (async () => {
+      try {
+        const qfAudioFile = await fetchAuthenticatedReciterAudio(
+          reciter.qdcId,
+          surah.id,
+          controller.signal
+        );
         if (controller.signal.aborted) return;
+
+        if (qfAudioFile && qfAudioFile.audio_url) {
+          const merged = mergeQdcReciterAudio(surah, qfAudioFile);
+          reciterSurahCache.set(cacheKey, merged);
+          setResolvedSurah(merged);
+          setIsLoadingReciter(false);
+          setReciterError(null);
+          setTimingSource('qf-content-api');
+          return;
+        }
+
+        const res = await fetch(
+          `https://api.qurancdn.com/api/qdc/audio/reciters/${reciter.qdcId}/audio_files?chapter=${surah.id}&segments=true`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = (await res.json()) as QdcAudioResponse;
+        if (controller.signal.aborted) return;
+
         const audioFile = payload.audio_files?.[0];
         if (!audioFile || !audioFile.audio_url) {
           throw new Error('Missing reciter audio file');
@@ -200,8 +218,7 @@ export function useReciterAudioData({
         setIsLoadingReciter(false);
         setReciterError(null);
         setTimingSource('reciter-api');
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (controller.signal.aborted) return;
         if (err instanceof Error && err.name === 'AbortError') return;
         setResolvedSurah(surah);
@@ -210,7 +227,8 @@ export function useReciterAudioData({
         setReciterError(
           `${reciter.shortName} audio unavailable offline — using default Qari audio while glide pacing stays aligned to ${reciter.shortName}.`
         );
-      });
+      }
+    })();
 
     return () => {
       controller.abort();

@@ -145,6 +145,7 @@ export interface ProgressState {
   lastActiveDate: string | null;
   tajweedPracticedAyahs: Record<string, TajweedAyahPractice>;
   savedWords: Record<string, SavedWordItem>;
+  bookmarkedAyahs?: Record<string, string>;
 }
 
 export interface SettingsState {

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
+  Bookmark,
+  BookText,
   CheckCircle2,
   ChevronDown,
   Hand,
+  Info,
   Languages,
   Loader2,
   Share2,
@@ -61,6 +64,10 @@ interface ReadModeViewProps {
   onJumpToTajweed: (portionIndex: number, ayahNumber?: number) => void;
   onPortionChange?: (portionIndex: number) => void;
   onShareAyah?: (ayah: AyahData) => void;
+  onOpenTafsir?: (ayah: AyahData) => void;
+  onOpenSurahInfo?: () => void;
+  bookmarkedAyahs?: Record<string, string>;
+  onToggleBookmarkAyah?: (surahId: number, ayahNumber: number) => void;
   nextSurah?: SurahMeta | null;
   onOpenNextSurah?: () => void;
   onActiveAyahChange?: (ayahNumber: number) => void;
@@ -100,6 +107,10 @@ export function ReadModeView({
   onJumpToTajweed,
   onPortionChange,
   onShareAyah,
+  onOpenTafsir,
+  onOpenSurahInfo,
+  bookmarkedAyahs,
+  onToggleBookmarkAyah,
   nextSurah = null,
   onOpenNextSurah,
   onActiveAyahChange,
@@ -386,11 +397,23 @@ export function ReadModeView({
 
   return (
     <main className="mx-auto max-w-4xl space-y-5 px-4 py-5 pb-[max(5rem,calc(env(safe-area-inset-bottom)+2.5rem))]">
-      {/* Script Switcher + Bismillah Banner */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-[var(--text-secondary)]">
-          Script: <strong className="text-[var(--text-primary)]">{isIndopak ? 'IndoPak' : 'Uthmani'}</strong>
-        </span>
+      {/* Script Switcher + Surah Info */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">
+            Script: <strong className="text-[var(--text-primary)]">{isIndopak ? 'IndoPak' : 'Uthmani'}</strong>
+          </span>
+          {onOpenSurahInfo ? (
+            <button
+              type="button"
+              onClick={onOpenSurahInfo}
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--text-primary)]"
+            >
+              <Info className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+              <span>Surah Info</span>
+            </button>
+          ) : null}
+        </div>
         <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-0.5 text-[11px] font-bold">
           <button
             type="button"
@@ -578,6 +601,7 @@ export function ReadModeView({
           const showSecondary = settings.showBothTranslations || isAltExpanded;
           const enText = enMap?.[String(ayah.n)] ?? '';
           const urText = urMap?.[String(ayah.n)] ?? ayah.ur ?? '';
+          const isBookmarked = Boolean(bookmarkedAyahs?.[`${surah.id}:${ayah.n}`]);
 
           return (
             <article
@@ -620,7 +644,22 @@ export function ReadModeView({
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {onOpenTafsir ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenTafsir(ayah);
+                      }}
+                      title="Read Tafsir Ibn Kathir for this ayah"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--text-primary)]"
+                    >
+                      <BookText className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+                      <span>Tafsir</span>
+                    </button>
+                  ) : null}
+
                   {!settings.showBothTranslations ? (
                     <button
                       type="button"
@@ -684,6 +723,30 @@ export function ReadModeView({
                     <Hand className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
                     <span className="hidden sm:inline">Glide</span>
                   </button>
+
+                  {onToggleBookmarkAyah ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleBookmarkAyah(surah.id, ayah.n);
+                      }}
+                      aria-pressed={isBookmarked}
+                      aria-label={
+                        isBookmarked
+                          ? `Remove bookmark for ayah ${surah.id}:${ayah.n}`
+                          : `Bookmark ayah ${surah.id}:${ayah.n}`
+                      }
+                      title={isBookmarked ? 'Bookmarked (synced with Quran ID when signed in)' : 'Bookmark ayah'}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+                        isBookmarked
+                          ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]'
+                      }`}
+                    >
+                      <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+                    </button>
+                  ) : null}
 
                   {onShareAyah ? (
                     <button

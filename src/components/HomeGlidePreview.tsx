@@ -19,6 +19,16 @@ interface HomeGlidePreviewProps {
   onOpenFullPractice: () => void;
 }
 
+interface PreviewDotInterval {
+  entry: WordTimingEntry;
+  zoneIndex: number;
+  start: number;
+  end: number;
+  fromX: number;
+  toX: number;
+  y: number;
+}
+
 const PREVIEW_RECITER = getReciterById(DEFAULT_RECITER_ID);
 const DEFAULT_PREVIEW_WORD_INDEX = 1;
 const AYAH_WORDS = [
@@ -60,7 +70,7 @@ const TRANSLATION_SEGMENTS = {
     { text: 'Pas be shak ', wordIndex: 1 },
     { text: 'har mushkil ', wordIndex: 3 },
     { text: 'ke saath ', wordIndex: 2 },
-    { text: 'ek aasaanii hai.', wordIndex: 4 },
+    { text: 'ek aasaani hai.', wordIndex: 4 },
   ],
   english: [
     { text: 'For indeed, ', wordIndex: 1 },
@@ -96,13 +106,13 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
     positioned: false,
   });
   const stageRef = useRef<HTMLElement | null>(null);
+  const ghostRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
   const wordRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const demoCancelledRef = useRef(false);
   const demoStartedRef = useRef(false);
   const demoFrameRef = useRef<number | null>(null);
-  const timersRef = useRef<number[]>([]);
   const pointerSessionRef = useRef<{
     pointerId: number;
     highestWordIndex: number;
@@ -153,16 +163,20 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
     setThumbStyle({ x, width, ready: true });
   }, []);
 
-  const getDotCoords = useCallback((index: number) => {
-    const wordElement = wordRefs.current[index];
+  const getZoneDotPath = useCallback((entry: WordTimingEntry, zoneIndex: number) => {
+    const wordElement = wordRefs.current[entry.word.i];
     const stageElement = stageRef.current;
     const railElement = railRef.current;
-    if (!wordElement || !stageElement || !railElement) return null;
+    const zone = entry.zones[zoneIndex];
+    if (!wordElement || !stageElement || !railElement || !zone) return null;
     const wordRect = wordElement.getBoundingClientRect();
     const stageRect = stageElement.getBoundingClientRect();
     const railRect = railElement.getBoundingClientRect();
+    const width = Math.max(28, wordRect.width - 16);
+    const wordCenterX = wordRect.left + wordRect.width / 2 - stageRect.left;
     return {
-      x: wordRect.left + wordRect.width / 2 - stageRect.left,
+      startX: wordCenterX + width * (0.5 - zone.startFraction),
+      endX: wordCenterX + width * (0.5 - zone.endFraction),
       y: railRect.top + railRect.height / 2 - stageRect.top,
     };
   }, []);
@@ -170,8 +184,6 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
   const cancelDemo = useCallback(() => {
     if (demoCancelledRef.current) return;
     demoCancelledRef.current = true;
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
     if (demoFrameRef.current !== null) {
       window.cancelAnimationFrame(demoFrameRef.current);
       demoFrameRef.current = null;
@@ -221,45 +233,128 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
     let cancelled = false;
     const startDemo = () => {
       if (cancelled || demoCancelledRef.current || demoStartedRef.current) return;
-      const initial = getDotCoords(DEFAULT_PREVIEW_WORD_INDEX);
-      if (!initial) return;
+      const initialEntry =
+        timings.find((entry) => entry.word.i === DEFAULT_PREVIEW_WORD_INDEX) ?? timings[0];
+      const initialPath = initialEntry ? getZoneDotPath(initialEntry, 0) : null;
+      if (!initialEntry || !initialPath) return;
       demoStartedRef.current = true;
       setGhostState({
-        x: initial.x,
-        y: initial.y,
+        x: initialPath.startX,
+        y: initialPath.y,
         moveMs: AYAH_WORDS[DEFAULT_PREVIEW_WORD_INDEX - 1].moveMs,
         pressing: false,
         holding: false,
         positioned: true,
       });
 
-      let elapsed = 700;
-      timings.forEach((entry, index) => {
-        const word = AYAH_WORDS[index] ?? AYAH_WORDS[0];
-        const timerId = window.setTimeout(() => {
-          if (cancelled || demoCancelledRef.current) return;
-          const coords = getDotCoords(entry.word.i);
-          if (!coords) return;
-          activateWord(entry, false);
-          setGhostState({
-            x: coords.x,
-            y: coords.y,
-            moveMs: word.moveMs,
-            pressing: true,
-            holding: word.counts > 0,
-            positioned: true,
-          });
-        }, elapsed);
-        timersRef.current.push(timerId);
-        elapsed += word.dwellMs;
-      });
+      const intervals: PreviewDotInterval[] = [];
+      let cursor = 700;
+      let previousX = initialPath.startX;
+      for (const entry of timings) {
+        const word = AYAH_WORDS[entry.word.i - 1] ?? AYAH_WORDS[0];
+        const paths = entry.zones.map((_, zoneIndex) => getZoneDotPath(entry, zoneIndex));
+        const zonePaths = paths.filter(
+          (path): path is NonNullable<typeof path> => path !== null
+        );
+        const firstPath = zonePaths[0];
+        const lastPath = zonePaths[zonePaths.length - 1];
+        if (!firstPath || !lastPath || zonePaths.length !== entry.zones.length) continue;
 
-      const endTimerId = window.setTimeout(() => {
-        if (cancelled || demoCancelledRef.current) return;
-        setGhostState((current) => ({ ...current, pressing: false, holding: false }));
-        activateWord(timings[0], false);
-      }, elapsed + 160);
-      timersRef.current.push(endTimerId);
+        const wordStart = cursor;
+        intervals.push({
+          entry,
+          zoneIndex: 0,
+          start: cursor,
+          end: cursor + word.moveMs,
+          fromX: previousX,
+          toX: firstPath.startX,
+          y: firstPath.y,
+        });
+        cursor += word.moveMs;
+
+        const zoneMotionMs = Math.max(1, word.dwellMs - word.moveMs);
+        const rawDurations = entry.zones.map((zone) =>
+          zone.expectedMs > 0 ? zone.expectedMs : 60
+        );
+        const rawTotal = rawDurations.reduce((sum, duration) => sum + duration, 0) || 1;
+        let zoneElapsed = 0;
+        zonePaths.forEach((path, zoneIndex) => {
+          const duration =
+            zoneIndex === zonePaths.length - 1
+              ? Math.max(1, zoneMotionMs - zoneElapsed)
+              : Math.max(1, Math.floor((zoneMotionMs * rawDurations[zoneIndex]) / rawTotal));
+          intervals.push({
+            entry,
+            zoneIndex,
+            start: cursor + zoneElapsed,
+            end: cursor + zoneElapsed + duration,
+            fromX: path.startX,
+            toX: path.endX,
+            y: path.y,
+          });
+          zoneElapsed += duration;
+        });
+        cursor = wordStart + word.dwellMs;
+        previousX = lastPath.endX;
+      }
+      if (intervals.length === 0) return;
+
+      const demoEnd = cursor + 160;
+      const startTime = performance.now();
+      let lastWordKey = '';
+      let lastIntervalKey = '';
+      const stepDemo = () => {
+        if (cancelled || demoCancelledRef.current) {
+          demoFrameRef.current = null;
+          return;
+        }
+        const elapsed = performance.now() - startTime;
+        if (elapsed >= demoEnd) {
+          demoFrameRef.current = null;
+          setGhostState((current) => ({ ...current, pressing: false, holding: false }));
+          activateWord(timings[0], false);
+          return;
+        }
+
+        const current = intervals.find(
+          (interval) => elapsed >= interval.start && elapsed < interval.end
+        );
+        if (current) {
+          const progress = Math.min(
+            1,
+            Math.max(0, (elapsed - current.start) / Math.max(1, current.end - current.start))
+          );
+          const x = current.fromX + (current.toX - current.fromX) * progress;
+          const ghostElement = ghostRef.current;
+          if (ghostElement) {
+            ghostElement.style.setProperty('--x', `${x}px`);
+            ghostElement.style.setProperty('--y', `${current.y}px`);
+          }
+
+          if (current.entry.wordKey !== lastWordKey) {
+            lastWordKey = current.entry.wordKey;
+            activateWord(current.entry, false);
+          }
+          const intervalKey = `${current.entry.wordKey}:${current.zoneIndex}:${current.start}`;
+          if (intervalKey !== lastIntervalKey) {
+            lastIntervalKey = intervalKey;
+            const word = AYAH_WORDS[current.entry.word.i - 1] ?? AYAH_WORDS[0];
+            setActiveZoneIndex(current.zoneIndex);
+            setGhostState({
+              x,
+              y: current.y,
+              moveMs: word.moveMs,
+              pressing: true,
+              holding:
+                word.counts > 0 &&
+                current.zoneIndex === getPreferredZoneIndex(current.entry),
+              positioned: true,
+            });
+          }
+        }
+        demoFrameRef.current = window.requestAnimationFrame(stepDemo);
+      };
+      demoFrameRef.current = window.requestAnimationFrame(stepDemo);
     };
 
     void document.fonts.ready.then(() => {
@@ -273,10 +368,8 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
         window.cancelAnimationFrame(demoFrameRef.current);
         demoFrameRef.current = null;
       }
-      timersRef.current.forEach((id) => window.clearTimeout(id));
-      timersRef.current = [];
     };
-  }, [activateWord, getDotCoords, timings]);
+  }, [activateWord, getZoneDotPath, timings]);
 
   const activateAtPoint = useCallback(
     (clientX: number, clientY: number, enforceForward: boolean) => {
@@ -313,13 +406,13 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
         session.highestZoneIndex =
           wordIndex === activeWordIndex ? Math.max(session.highestZoneIndex, zoneIndex) : zoneIndex;
       }
-      if (wordIndex !== activeWordIndex || zoneIndex !== resolvedZoneIndex) {
+      if (wordIndex !== activeWordIndex) {
         setPillRunKey((current) => current + 1);
       }
       setActiveWordIndex(wordIndex);
       setActiveZoneIndex(zoneIndex);
     },
-    [activeWordIndex, cancelDemo, resolvedZoneIndex, timings]
+    [activeWordIndex, cancelDemo, timings]
   );
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -365,6 +458,7 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
     >
       {ghostState.positioned ? (
         <div
+          ref={ghostRef}
           aria-hidden="true"
           className={`ghost-touch ${ghostState.pressing ? 'is-pressing' : ''} ${
             ghostState.holding ? 'is-holding' : ''
@@ -504,7 +598,7 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
           <div className="glide-footer" role="status" aria-live="polite">
             <div className="glide-info">
               <div
-                key={`${activeEntry?.wordKey ?? 'loading'}:${resolvedZoneIndex}:${pillRunKey}`}
+                key={`${activeEntry?.wordKey ?? 'loading'}:${pillRunKey}`}
                 className={`rule-pill ${isHoldRule ? 'is-hold' : ''}`}
                 style={{ '--hold-ms': `${activeWord.dwellMs}ms` } as CSSProperties}
               >
