@@ -4,18 +4,23 @@ import {
   Download,
   HardDrive,
   Loader2,
+  LogIn,
+  LogOut,
   Monitor,
   Moon,
+  RefreshCw,
   RotateCcw,
   Sun,
   Trash2,
   Upload,
+  UserCheck,
 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { RECITERS, type ReciterId } from '../data/reciters';
 import { TAJWEED_COLOR_CONTROLS, TAJWEED_COLOR_PRESETS } from '../data/tajweedRules';
+import type { QfSyncStatus } from '../hooks/useQuranId';
+import type { QfUserProfile } from '../utils/quranFoundationApi';
 import type {
-  AnonProfile,
   FontScale,
   PrimaryTranslation,
   QuranScript,
@@ -51,10 +56,22 @@ interface SettingsDialogProps {
   onToggleHaptics: () => void;
   featuredSurahIds: number[];
   dataVersion: string;
-  anonProfile: AnonProfile | null;
   onExportBackup: () => void;
   onImportBackup: (rawJson: string) => { ok: boolean; message: string };
   onResetProgress: () => void;
+  quranId?: {
+    isSignedIn: boolean;
+    isAuthLoading: boolean;
+    authError: string | null;
+    configured: boolean;
+    user: QfUserProfile | null;
+    syncStatus: QfSyncStatus;
+    lastSyncedAt: number | null;
+    remoteStreakDays: number | null;
+    onSignIn: () => void;
+    onSignOut: () => void;
+    onSyncNow: () => void;
+  };
 }
 
 function isDarkEffective(theme: ThemeMode): boolean {
@@ -87,10 +104,10 @@ export function SettingsDialog({
   onToggleHaptics,
   featuredSurahIds,
   dataVersion,
-  anonProfile,
   onExportBackup,
   onImportBackup,
   onResetProgress,
+  quranId,
 }: SettingsDialogProps) {
   const [cacheStatus, setCacheStatus] = useState<OfflineCacheStatus | null>(null);
   const [downloadingPack, setDownloadingPack] = useState(false);
@@ -548,16 +565,119 @@ export function SettingsDialog({
           </div>
         </div>
 
-        {/* Local-First Backup */}
+        {/* Optional Quran ID Cross-App Sync */}
+        {quranId ? (
+          <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Quran ID · Cross-App Sync
+                </h3>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  Optional sign-in with your free Quran.com account to sync ayah bookmarks, reading
+                  sessions, and streaks across Quran Foundation apps.
+                </p>
+              </div>
+            </div>
+
+            {quranId.isSignedIn ? (
+              <div className="space-y-2.5 rounded-2xl border border-[var(--accent-emerald)]/35 bg-[var(--bg-surface-muted)] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]">
+                      <UserCheck className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                        {quranId.user?.name || quranId.user?.email || 'Quran ID Connected'}
+                      </p>
+                      <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                        {quranId.user?.email && quranId.user?.name ? `${quranId.user.email} · ` : ''}
+                        {quranId.remoteStreakDays !== null
+                          ? `${quranId.remoteStreakDays} day Quran.com streak`
+                          : 'Connected'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={quranId.onSignOut}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--accent-rose)]"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={quranId.syncStatus === 'syncing'}
+                    onClick={quranId.onSyncNow}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-emerald)] px-3 py-1.5 text-xs font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-95 disabled:opacity-50"
+                  >
+                    {quranId.syncStatus === 'syncing' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    <span>{quranId.syncStatus === 'syncing' ? 'Syncing...' : 'Sync Now'}</span>
+                  </button>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {quranId.syncStatus === 'error'
+                      ? 'Sync unavailable (check scopes or connection)'
+                      : quranId.lastSyncedAt
+                        ? `Synced at ${new Date(quranId.lastSyncedAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}`
+                        : 'Bookmarks & reading progress sync automatically'}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3.5">
+                <button
+                  type="button"
+                  disabled={quranId.isAuthLoading || !quranId.configured}
+                  onClick={quranId.onSignIn}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-3.5 py-2 text-xs font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-95 disabled:opacity-50"
+                >
+                  {quranId.isAuthLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <LogIn className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {quranId.isAuthLoading ? 'Connecting...' : 'Sign in with Quran ID'}
+                  </span>
+                </button>
+                {!quranId.configured ? (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Configure <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5">QF_CLIENT_ID</code>{' '}
+                    in your deployment environment to enable Quran ID OAuth2 + PKCE sign-in.
+                  </p>
+                ) : null}
+                {quranId.authError ? (
+                  <p className="text-[11px] font-medium text-[var(--accent-rose)]">
+                    {quranId.authError}
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* Progress backup */}
         <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Local-First Backup
+              Back up your progress
             </h3>
-            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-              Stored in IndexedDB on this device
-              {anonProfile ? ` · ID: ${anonProfile.id.slice(0, 8)}…` : ''}. Cloud Sync with
-              Google/Apple/Magic Link will build on this ID.
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              Your progress is stored on this device. Download a backup file to keep a copy or move
+              your reading progress, streak, Word Bank, and settings to another device.
             </p>
           </div>
 
@@ -568,7 +688,7 @@ export function SettingsDialog({
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
             >
               <Download className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-              <span>Export Backup (.json)</span>
+              <span>Download backup file</span>
             </button>
 
             <button
@@ -577,7 +697,7 @@ export function SettingsDialog({
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
             >
               <Upload className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-              <span>Restore Backup (.json)</span>
+              <span>Restore from file</span>
             </button>
 
             <input
@@ -620,6 +740,9 @@ export function SettingsDialog({
               Reset
             </button>
           </div>
+          <p className="mt-4 border-t border-[var(--border-subtle)] pt-3 text-center text-[11px] text-[var(--text-muted)]">
+            Tafsir Ibn Kathir, Surah info &amp; reciter audio powered by Quran Foundation Content API.
+          </p>
         </div>
       </div>
     </ModalDialog>

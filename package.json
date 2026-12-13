@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "start": "node server/index.mjs",
     "typecheck": "tsc --noEmit",
     "data:build": "python3 scripts/build_quran_data.py"
   },

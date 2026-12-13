@@ -1,5 +1,5 @@
-const DATA_CACHE = 'zuq-data-v1';
-const SHELL_CACHE = 'zuq-shell-v1';
+const DATA_CACHE = 'zuq-data-v2';
+const SHELL_CACHE = 'zuq-shell-v2';
 
 const FONT_URLS = [
   '/fonts/DigitalKhattIndoPak.otf',

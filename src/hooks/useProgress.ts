@@ -19,6 +19,7 @@ const DEFAULT_PROGRESS: ProgressState = {
   lastActiveDate: null,
   tajweedPracticedAyahs: {},
   savedWords: {},
+  bookmarkedAyahs: {},
 };
 
 function todayLocalDate(): string {
@@ -58,6 +59,7 @@ function normalizeProgress(raw: Partial<ProgressState> | null | undefined): Prog
     completedSurahs: raw.completedSurahs ?? {},
     tajweedPracticedAyahs: raw.tajweedPracticedAyahs ?? {},
     savedWords: raw.savedWords ?? {},
+    bookmarkedAyahs: raw.bookmarkedAyahs ?? {},
   };
 }
 
@@ -98,6 +100,10 @@ function mergeProgressStates(
       ...next.tajweedPracticedAyahs,
     },
     savedWords: { ...base.savedWords, ...next.savedWords },
+    bookmarkedAyahs: {
+      ...(base.bookmarkedAyahs ?? {}),
+      ...(next.bookmarkedAyahs ?? {}),
+    },
     streakDays: Math.max(base.streakDays, next.streakDays),
     lastActiveDate,
     lastRead,
@@ -308,6 +314,46 @@ export function useProgress() {
     });
   }, []);
 
+  const toggleBookmarkedAyah = useCallback((surahId: number, ayahNumber: number): boolean => {
+    mutatedRef.current = true;
+    const key = `${surahId}:${ayahNumber}`;
+    let nextBookmarked = false;
+    setProgress((prev) => {
+      const nextMap = { ...(prev.bookmarkedAyahs ?? {}) };
+      if (nextMap[key]) {
+        delete nextMap[key];
+        nextBookmarked = false;
+        return { ...prev, bookmarkedAyahs: nextMap };
+      }
+      nextMap[key] = new Date().toISOString();
+      nextBookmarked = true;
+      return {
+        ...prev,
+        ...bumpStreak(prev),
+        bookmarkedAyahs: nextMap,
+      };
+    });
+    return nextBookmarked;
+  }, []);
+
+  const mergeRemoteBookmarks = useCallback((keys: string[]) => {
+    if (keys.length === 0) return;
+    mutatedRef.current = true;
+    setProgress((prev) => {
+      const existing = prev.bookmarkedAyahs ?? {};
+      let changed = false;
+      const nextMap = { ...existing };
+      const nowIso = new Date().toISOString();
+      for (const key of keys) {
+        if (/^\d{1,3}:\d{1,3}$/.test(key) && !nextMap[key]) {
+          nextMap[key] = nowIso;
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, bookmarkedAyahs: nextMap } : prev;
+    });
+  }, []);
+
   const importProgress = useCallback((incoming: Partial<ProgressState>) => {
     mutatedRef.current = true;
     setProgress((prev) => mergeProgressStates(prev, incoming));
@@ -341,6 +387,8 @@ export function useProgress() {
     recordReadPosition,
     recordTajweedPractice,
     toggleSavedWord,
+    toggleBookmarkedAyah,
+    mergeRemoteBookmarks,
     importProgress,
     resetProgress,
   };

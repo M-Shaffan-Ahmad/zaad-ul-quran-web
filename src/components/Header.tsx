@@ -14,6 +14,7 @@ interface HeaderProps {
   onPreviewGlide: () => void;
   onOpenWordBank: () => void;
   savedWordsCount: number;
+  quranIdUser?: { name?: string; email?: string } | null;
 }
 
 export function Header({
@@ -26,6 +27,7 @@ export function Header({
   onPreviewGlide,
   onOpenWordBank,
   savedWordsCount,
+  quranIdUser = null,
 }: HeaderProps) {
   const [hidden, setHidden] = useState(false);
   const lastScrollYRef = useRef(0);
@@ -104,7 +106,7 @@ export function Header({
         hidden && currentSurah ? '-translate-y-full' : 'translate-y-0'
       }`}
     >
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+      <div className="header-inner">
         {currentSurah ? (
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -130,22 +132,22 @@ export function Header({
             </div>
           </div>
         ) : (
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-emerald)] text-sm font-extrabold text-[var(--accent-emerald-fg)] shadow-sm">
-              ز
-            </div>
-            <div className="hidden min-w-0 items-baseline gap-2 sm:flex">
-              <span className="truncate text-[15px] font-extrabold tracking-[-0.01em] text-[var(--text-primary)]">
-                Zaad ul Quran
-              </span>
-              <span className="font-surah shrink-0 text-base text-[var(--accent-emerald)]">
-                زاد القرآن
-              </span>
-            </div>
-          </div>
+          <a
+            href="/"
+            className="brand-wordmark"
+            aria-label="Zaad ul Quran home"
+            onClick={(event) => {
+              event.preventDefault();
+              onBackHome();
+            }}
+          >
+            <span className="brand-en">Zaad ul Quran</span>
+            <span className="brand-divider" aria-hidden="true" />
+            <span className="brand-ar" lang="ar" dir="rtl">زاد القرآن</span>
+          </a>
         )}
 
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className={currentSurah ? 'flex shrink-0 items-center gap-1 sm:gap-2' : 'header-nav'}>
           {currentSurah ? (
             <div
               role="tablist"
@@ -186,18 +188,19 @@ export function Header({
               </button>
             </div>
           ) : (
-            <nav aria-label="Home navigation" className="flex items-center gap-0.5 sm:gap-1">
+            <nav aria-label="Home navigation" className="home-nav-links">
               <button
                 type="button"
                 onClick={onBrowseSurahs}
-                className="rounded-lg px-2 py-2 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] sm:px-2.5 sm:text-xs"
+                aria-current="page"
+                className="nav-link is-active"
               >
                 Surahs
               </button>
               <button
                 type="button"
                 onClick={onPreviewGlide}
-                className="rounded-lg px-2 py-2 text-[11px] font-semibold whitespace-nowrap text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] sm:px-2.5 sm:text-xs"
+                className="nav-link"
               >
                 Silent Glide
               </button>
@@ -205,7 +208,7 @@ export function Header({
                 type="button"
                 onClick={onOpenWordBank}
                 aria-label={`Open Word Bank${savedWordsCount ? `, ${savedWordsCount} saved words` : ''}`}
-                className="rounded-lg px-2 py-2 text-[11px] font-semibold whitespace-nowrap text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] sm:px-2.5 sm:text-xs"
+                className="nav-link"
               >
                 Word Bank
                 {savedWordsCount > 0 ? (
@@ -215,13 +218,25 @@ export function Header({
             </nav>
           )}
 
+          {!currentSurah ? <span className="nav-divider" aria-hidden="true" /> : null}
+
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="Open reading settings"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]"
+            aria-label={
+              quranIdUser
+                ? `Reading settings (Signed in as ${quranIdUser.name || quranIdUser.email || 'Quran ID'})`
+                : 'Reading settings'
+            }
+            className="icon-btn relative"
           >
             <SlidersHorizontal className="h-4 w-4" />
+            {quranIdUser ? (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--accent-emerald)] ring-2 ring-[var(--bg-surface)]"
+              />
+            ) : null}
           </button>
         </div>
       </div>

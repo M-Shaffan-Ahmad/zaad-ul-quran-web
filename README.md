@@ -2,7 +2,7 @@
 
 A mobile-first Quran reading, understanding, and gesture-based Tajweed practice web app built for **BuildGood (Ramadan)**. It combines Digital Khatt Arabic scripts, Roman Urdu and English translations, thematic reading portions, word-level meanings and audio, local progress tracking, and silent Finger-Glide Tajweed coaching.
 
-The application is a **client-only React single-page app and installable PWA**. Quran JSON and fonts are bundled with the site; recitation audio and alternate-reciter timing data use external services. There is no backend, account system, or cloud sync in this repository.
+The application is a **React single-page app and installable PWA** with an optional lightweight Node/Vercel serverless proxy (`/api/qf/*`) for authenticated **Quran Foundation Content API** and **Quran ID (OAuth2 + PKCE) User API** integrations. Quran JSON and fonts are bundled with the site so core reading and Tajweed practice work instantly offline or without login.
 
 ## Documentation map
 
@@ -27,7 +27,9 @@ Start here, then use the guide for the area you are changing:
 - **Audio:** word, ayah, and continuous portion playback with word/letter highlighting. Eight reciters are configured; Al-Husary (Muallim) timings are bundled and the others are resolved through the Quran Foundation API.
 - **Local progress:** completed portions and Surahs, reading position, streaks, Tajweed practice, saved words, settings, JSON backup/restore, and an anonymous local profile ID.
 - **Sharing:** browser-rendered 9:16 and 4:5 PNG reflection cards with native sharing or download/copy-link fallback.
-- **PWA support:** application manifest, production service worker, cached shell/data/fonts, and a Featured Pack download control. See the current cache-name caveat in the [development guide](docs/DEVELOPMENT.md#current-implementation-caveats).
+- **Quran Foundation Content API:** Ayah-level **Tafsir Ibn Kathir (Abridged)**, **Surah Info** (revelation context & themes), and authenticated alternate-reciter audio/word timings via `/api/qf/*` (`server/qfHandler.mjs`, `api/qf/[...path].mjs`).
+- **Quran ID & User APIs (optional):** OAuth2 Authorization Code + PKCE sign-in in Settings to sync ayah bookmarks, reading sessions, and activity streaks with Quran Foundation accounts while keeping local-first storage authoritative.
+- **PWA support:** application manifest, production service worker, cached shell/data/fonts, and a Featured Pack download control.
 
 ## Quick start
 
@@ -42,17 +44,18 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite listens on `0.0.0.0`, so a device on the same network can also use the host machine's LAN address. No environment variables are required for normal frontend development.
+Open `http://localhost:5173`. Vite listens on `0.0.0.0`, so a device on the same network can also use the host machine's LAN address. Copy `.env.example` to `.env` and set `QF_CLIENT_ID` / `QF_CLIENT_SECRET` from the [Quran Foundation Developer Console](https://api-docs.quran.foundation/) to enable live Tafsir Ibn Kathir, Surah Info, authenticated reciter audio, and Quran ID sign-in.
 
 The checked-in `public/data/` corpus is sufficient to run the app. Do **not** run the data generator for ordinary setup.
 
 ## Commands
 
 ```bash
-npm run dev         # Vite development server on port 5173
+npm run dev         # Vite development server on port 5173 (includes /api/qf/* proxy)
 npm run typecheck   # Strict TypeScript check without emitting files
 npm run build       # tsc -b followed by the production Vite build in dist/
-npm run preview     # Serve the production build on port 4173
+npm run preview     # Serve the production build on port 4173 (includes /api/qf/* proxy)
+npm start           # Run standalone Node production server (dist/ + /api/qf/*)
 npm run data:build  # Regenerate public/data from external mushaf2_0 assets
 ```
 
@@ -100,8 +103,11 @@ npm run data:build
 
 This overwrites generated files under `public/data/`. Read the [data pipeline guide](docs/DATA_PIPELINE.md) first, especially the source-database requirements, integrity checks, and cache-version steps.
 
-## Deployment
+### Quran Foundation API & Deployment
 
-`.replit` configures a static deployment: `npm run build` publishes `dist/`. For any static host, publish `dist/`, enable SPA fallback to `/index.html`, and serve the production site over HTTPS for service-worker and install features. The included `public/_redirects` supplies that fallback on hosts that support this format.
-
-See the [development guide](docs/DEVELOPMENT.md#deployment) for production verification and offline testing.
+1. Copy `.env.example` to `.env` (or configure environment variables in Vercel/Replit):
+   - `QF_CLIENT_ID` and `QF_CLIENT_SECRET` (for Content API: Tafsir Ibn Kathir, Surah Info, authenticated reciter audio).
+   - Optional `QF_USER_CLIENT_ID`, `QF_USER_CLIENT_SECRET`, `QF_REDIRECT_URI`, and `QF_USER_SCOPES` (for Quran ID OAuth2 + PKCE and User API sync).
+2. **Vercel:** Uses `api/qf/[...path].mjs` and `vercel.json` automatically alongside `npm run build` (`dist/`).
+3. **Node / Replit (with backend proxy):** Run `npm run build` then `npm start` (`server/index.mjs` serves both `dist/` and `/api/qf/*`).
+4. **Static-only deploy:** `.replit` configures `npm run build` -> `dist/`, though `/api/qf/*` requires either Vercel serverless functions or running `npm start`.
