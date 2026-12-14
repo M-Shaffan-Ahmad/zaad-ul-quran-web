@@ -10,6 +10,7 @@ import {
 import type { ReciterInfo } from '../data/reciters';
 import { getRuleInfo } from '../data/tajweedRules';
 import type { QuranScript, WordData, ZoneIssueKind } from '../types/quran';
+import { getTimingCoachingCue } from '../utils/tajweedFeedback';
 import {
   buildWordZones,
   getExpectedWordTiming,
@@ -811,7 +812,7 @@ export function WordClusterDrill({
                 </span>
               ) : z.isTajweedZone || z.rule === 'takhfeem' ? (
                 <span
-                  className="mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-sans text-[9px] leading-none font-extrabold"
+                  className="seg-count mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-sans text-[9px] leading-none font-extrabold"
                   style={{
                     backgroundColor: `color-mix(in srgb, ${z.colorVar} 16%, transparent)`,
                     color: z.colorVar,
@@ -957,7 +958,7 @@ export function WordClusterDrill({
                         Flick ↑ to bounce{' '}
                         <span
                           dir="rtl"
-                          className={`${quranFontClass} text-sm text-[var(--text-primary)]`}
+                          className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}
                         >
                           {zone.displayText}
                         </span>{' '}
@@ -968,33 +969,44 @@ export function WordClusterDrill({
                         Keep{' '}
                         <span
                           dir="rtl"
-                          className={`${quranFontClass} text-sm text-[var(--text-primary)]`}
+                          className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}
                         >
                           {zone.displayText}
                         </span>{' '}
-                        crisp — NO Ghunnah ({actualMs}ms · max {zone.maxPassMs}ms)
+                        crisp — move on without a nasal hold
                       </>
                     ) : issue === 'overheld' ? (
                       <>
-                        Don&apos;t over-stretch{' '}
+                        {getTimingCoachingCue(
+                          actualMs,
+                          zone.expectedMs,
+                          zone.targetCounts,
+                          'overheld'
+                        )}{' '}
+                        on{' '}
                         <span
                           dir="rtl"
-                          className={`${quranFontClass} text-sm text-[var(--text-primary)]`}
+                          className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}
                         >
                           {zone.displayText}
-                        </span>{' '}
-                        ({actualMs}ms · max {zone.maxPassMs}ms)
+                        </span>
                       </>
                     ) : (
                       <>
-                        Hold{' '}
+                        {getTimingCoachingCue(
+                          actualMs,
+                          zone.expectedMs,
+                          zone.targetCounts,
+                          'rushed'
+                        )}{' '}
+                        on{' '}
                         <span
                           dir="rtl"
-                          className={`${quranFontClass} text-sm text-[var(--text-primary)]`}
+                          className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}
                         >
                           {zone.displayText}
                         </span>{' '}
-                        ({info?.label ?? 'Tajweed'}) longer: {actualMs}ms / {zone.expectedMs}ms
+                        · hold {info?.label ?? 'Tajweed'} longer
                       </>
                     )}
                   </div>
@@ -1002,8 +1014,7 @@ export function WordClusterDrill({
               })}
               {completedSummary.wholeWordOverheldMs ? (
                 <div className="text-[11px] text-[var(--text-secondary)]">
-                  Word held too long overall ({completedSummary.wholeWordOverheldMs}ms · max{' '}
-                  {maxPassMs}ms)
+                  Whole word held a bit too long — keep a steady pace
                 </div>
               ) : null}
             </div>

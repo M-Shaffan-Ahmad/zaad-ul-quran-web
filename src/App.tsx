@@ -31,7 +31,7 @@ import {
   updateDocumentMeta,
 } from './utils/router';
 
-const DATA_VERSION = 'v14';
+const DATA_VERSION = 'v15';
 
 export function App() {
   const initialRoute = useMemo(
@@ -69,6 +69,7 @@ export function App() {
   const surahCacheRef = useRef<Map<string, SurahData>>(new Map());
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(false);
   const [wordBankOpen, setWordBankOpen] = useState(false);
   const [inspectedWord, setInspectedWord] = useState<{
     word: WordData;
@@ -675,9 +676,12 @@ export function App() {
       <Header
         currentSurah={currentSurahMeta}
         activeTab={activeTab}
+        script={settings.script}
+        onScriptChange={setScript}
         onBackHome={handleBackHome}
         onTabChange={handleTabChange}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSurahInfo={activeSurahData ? () => setSurahInfoOpen(true) : undefined}
         onBrowseSurahs={() => handleHomeSectionNavigation('surah-library')}
         onPreviewGlide={() => handleHomeSectionNavigation('silent-glide-preview')}
         onOpenWordBank={() => setWordBankOpen(true)}
@@ -732,7 +736,7 @@ export function App() {
           activeWordKey={activeWordKey}
           isLoadingAudio={isLoadingAudio}
           audioError={audioError ?? reciterError}
-          onScriptChange={setScript}
+          autoAdvance={autoAdvance}
           onRequestEnglish={() => {
             if (selectedSurahId !== null) {
               void loadEnglishForSurah(selectedSurahId);
@@ -752,7 +756,6 @@ export function App() {
           onPortionChange={handlePortionChange}
           onShareAyah={handleShareAyah}
           onOpenTafsir={(ayah) => setTafsirAyah(ayah)}
-          onOpenSurahInfo={() => setSurahInfoOpen(true)}
           bookmarkedAyahs={progress.bookmarkedAyahs}
           onToggleBookmarkAyah={handleToggleBookmarkAyah}
           nextSurah={nextSurahMeta}
@@ -809,6 +812,8 @@ export function App() {
         onToggleUrduScript={toggleUrduScript}
         onReciterChange={handleReciterChange}
         onToggleHaptics={toggleHaptics}
+        autoAdvance={autoAdvance}
+        onToggleAutoAdvance={() => setAutoAdvance((value) => !value)}
         featuredSurahIds={featuredSurahIds}
         dataVersion={DATA_VERSION}
         onExportBackup={handleExportBackup}

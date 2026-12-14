@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Gauge,
   Hand,
   Info,
@@ -17,11 +19,13 @@ import {
   Mic,
   Play,
   RotateCcw,
+  Settings2,
   Square,
   Volume2,
   X,
 } from 'lucide-react';
 import { ArabicWord } from './ArabicWord';
+import { AyahRosette } from './AyahRosette';
 import { GlideCalibrationModal } from './GlideCalibrationModal';
 import { RECITERS, type ReciterId, type ReciterInfo } from '../data/reciters';
 import { getRuleInfo } from '../data/tajweedRules';
@@ -38,6 +42,7 @@ import type {
   SurahData,
   WordData,
 } from '../types/quran';
+import { getTimingCoachingCue } from '../utils/tajweedFeedback';
 import {
   endsWithIndopakWaqf,
   getTajweedMotionKind,
@@ -94,21 +99,20 @@ const CALIBRATION_WORDS_INDOPAK = [
   { key: 'cal:4', arabic: 'الرَّحِيْمِ' },
 ];
 
-const GLIDE_COACH_STORAGE_KEY = 'zuq-glide-coach-v1';
 const RAIL_LENGTH_STORAGE_KEY = 'zuq-rail-length-v1';
 const CLEAN_AYAHS_STORAGE_KEY = 'zuq-glide-clean-ayahs-v1';
 const COMPACT_NUDGE_STORAGE_KEY = 'zuq-compact-rail-nudge-v1';
 
 const PACE_PRESETS = [
-  { label: '0.75× Slower', val: 0.75 },
-  { label: '1.0× Match Qari', val: 1.0 },
-  { label: '1.25× Faster', val: 1.25 },
+  { label: '0.75×', title: '0.75× Slower', val: 0.75 },
+  { label: '1×', title: '1.0× Match Qari', val: 1.0 },
+  { label: '1.25×', title: '1.25× Faster', val: 1.25 },
 ];
 
 const GLIDE_FONT_SIZE_CLASS: Record<SettingsState['fontScale'], string> = {
-  sm: 'text-[26px] leading-[2.15] sm:text-[30px]',
-  md: 'text-[32px] leading-[2.2] sm:text-[36px]',
-  lg: 'text-[38px] leading-[2.3] sm:text-[42px]',
+  sm: 'reader-arabic-sm',
+  md: 'reader-arabic-md',
+  lg: 'reader-arabic-lg',
 };
 
 function chunkRailEntries<T>(entries: T[], maxPerRow: number): T[][] {
@@ -301,7 +305,7 @@ function GlideLivePill({ script, subscribeLiveProgress }: GlideLivePillProps) {
     if (!zoneReached) {
       statusText = activeZone.hint;
     } else if (!wordCompleted) {
-      statusText = `${zoneRuleInfo?.label ?? 'Hold'} complete — glide ← across word`;
+      statusText = 'Hold complete · glide ←';
     } else {
       statusText = 'Word complete — glide ←';
     }
@@ -324,16 +328,8 @@ function GlideLivePill({ script, subscribeLiveProgress }: GlideLivePillProps) {
       className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 mx-auto max-w-lg sm:top-auto sm:bottom-4"
     >
       <div
-        className={`rounded-2xl border bg-[var(--bg-elevated)]/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md transition-colors sm:px-4 sm:py-3 ${
-          isOverheld
-            ? 'border-[var(--accent-rose)]'
-            : isQalqalahActive
-              ? 'border-[var(--tajweed-qalqalah)]'
-              : isTakhfeemActive
-                ? 'border-[var(--tajweed-takhfeem)]'
-                : isEmeraldReady
-                  ? 'border-[var(--accent-emerald)]'
-                  : 'border-[var(--border-strong)]'
+        className={`glide-live-hud px-3.5 py-2.5 backdrop-blur-md transition-colors sm:px-4 sm:py-3 ${
+          isOverheld ? 'is-warning' : ''
         }`}
       >
         <div className="flex items-center justify-between gap-3">
@@ -486,7 +482,7 @@ export function TajweedGlideView({
   const [activePortionIdx, setActivePortionIdx] = useState(
     Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1))
   );
-  const [mobileSetupOpen, setMobileSetupOpen] = useState(false);
+  const [portionScroll, setPortionScroll] = useState({ back: false, forward: false });
   const [calibrationModalOpen, setCalibrationModalOpen] = useState(
     () => !settings.calibrated && !settings.calibrationDismissed
   );
@@ -497,21 +493,13 @@ export function TajweedGlideView({
       : false
   );
   const ayahTextElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const portionStripRef = useRef<HTMLDivElement | null>(null);
+  const optionsRef = useRef<HTMLDetailsElement | null>(null);
   const railFillRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const lastFilledKeyRef = useRef<string | null>(null);
   const practiceByAyahRef = useRef<Record<number, AyahPracticeState>>({});
   const focusedFlagTimerRef = useRef<number | null>(null);
   const [focusedFlagKey, setFocusedFlagKey] = useState<string | null>(null);
-  const [coachDismissed, setCoachDismissed] = useState(() => {
-    try {
-      return (
-        typeof window !== 'undefined' &&
-        window.localStorage.getItem(GLIDE_COACH_STORAGE_KEY) === '1'
-      );
-    } catch {
-      return false;
-    }
-  });
   const [railLength, setRailLength] = useState<'compact' | 'full'>(() => {
     try {
       return typeof window !== 'undefined' &&
@@ -558,18 +546,6 @@ export function TajweedGlideView({
     }
   }, []);
 
-  const toggleRailLength = useCallback(() => {
-    setRailLength((prev) => {
-      const next = prev === 'compact' ? 'full' : 'compact';
-      try {
-        window.localStorage.setItem(RAIL_LENGTH_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  }, []);
-
   const dismissCompactNudge = useCallback(() => {
     setCompactNudgeDismissed(true);
     try {
@@ -603,15 +579,6 @@ export function TajweedGlideView({
     },
     [onAyahPracticed]
   );
-
-  const dismissCoach = useCallback(() => {
-    setCoachDismissed(true);
-    try {
-      window.localStorage.setItem(GLIDE_COACH_STORAGE_KEY, '1');
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
 
   const handleWordTap = useCallback(
     (word: WordData, ayahNumber: number) => {
@@ -661,6 +628,69 @@ export function TajweedGlideView({
       Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1))
     );
   }, [initialPortionIndex, surah.id, surah.portions.length]);
+
+  const updatePortionScroll = useCallback(() => {
+    const strip = portionStripRef.current;
+    if (!strip) return;
+    const maxScrollLeft = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const next = {
+      back: strip.scrollLeft > 4,
+      forward: strip.scrollLeft < maxScrollLeft - 4,
+    };
+    setPortionScroll((current) =>
+      current.back === next.back && current.forward === next.forward ? current : next
+    );
+  }, []);
+
+  useEffect(() => {
+    const strip = portionStripRef.current;
+    if (!strip) return;
+    const frame = window.requestAnimationFrame(updatePortionScroll);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePortionScroll) : null;
+    observer?.observe(strip);
+    window.addEventListener('resize', updatePortionScroll);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', updatePortionScroll);
+    };
+  }, [activePortionIdx, surah.id, surah.portions.length, updatePortionScroll]);
+
+  useEffect(() => {
+    const closeOptions = (event: PointerEvent) => {
+      const options = optionsRef.current;
+      if (options?.open && !options.contains(event.target as Node)) {
+        options.open = false;
+      }
+    };
+    const closeOptionsOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && optionsRef.current?.open) {
+        optionsRef.current.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOptions);
+    document.addEventListener('keydown', closeOptionsOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOptions);
+      document.removeEventListener('keydown', closeOptionsOnEscape);
+    };
+  }, []);
+
+  const scrollPortionStrip = (direction: -1 | 1) => {
+    const strip = portionStripRef.current;
+    if (!strip) return;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    strip.scrollBy({
+      left: direction * Math.max(180, strip.clientWidth * 0.72),
+      behavior: prefersReduced ? 'auto' : 'smooth',
+    });
+  };
+
+  const selectPortion = (idx: number) => {
+    setActivePortionIdx(idx);
+    onPortionChange?.(idx);
+  };
 
   const currentPortion = surah.portions[activePortionIdx] ?? surah.portions[0];
   const portionAyahs = currentPortion
@@ -779,6 +809,7 @@ export function TajweedGlideView({
     onStopAudio,
   });
 
+  const isGliding = activeWordMeta.activeWordKey !== null;
   practiceByAyahRef.current = practiceByAyah;
 
   useEffect(() => {
@@ -817,245 +848,211 @@ export function TajweedGlideView({
   const calibrationWords = isIndopak
     ? CALIBRATION_WORDS_INDOPAK
     : CALIBRATION_WORDS_UTHMANI;
-  const paceLabel =
-    Math.abs(settings.paceMultiplier - 1.0) < 0.03
-      ? '1.0× Match Qari'
-      : `${settings.paceMultiplier.toFixed(2)}× Pace`;
+  const isDemoPlaying =
+    guideMode === 'pacer' && guideAyahNumber === portionAyahs[0]?.n;
 
   return (
-    <main className="mx-auto max-w-4xl space-y-5 px-4 py-5 pb-[max(2.5rem,calc(env(safe-area-inset-bottom)+1.5rem))] sm:pb-28">
-      {/* Reciter & Pace Sync Card */}
-      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-5">
-        <div className="flex items-center justify-between gap-2 sm:hidden">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]">
-              <Hand className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
-                <span className="truncate">{activeReciter.shortName}</span>
-                <span className="text-[var(--text-muted)]">·</span>
-                <span className="shrink-0 text-[var(--accent-emerald)]">{paceLabel}</span>
-                {isLoadingReciter ? (
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[var(--accent-emerald)]" />
-                ) : null}
-              </div>
-              <p className="truncate text-[11px] text-[var(--text-muted)]">
-                Glide rail under each ayah · Tap word to drill
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            aria-expanded={mobileSetupOpen}
-            onClick={() => setMobileSetupOpen((v) => !v)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-          >
-            <span>{mobileSetupOpen ? 'Hide' : 'Setup'}</span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform ${
-                mobileSetupOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-        </div>
-
-        <div
-          className={
-            mobileSetupOpen
-              ? 'mt-3.5 border-t border-[var(--border-subtle)] pt-3.5 sm:mt-0 sm:border-t-0 sm:pt-0'
-              : 'hidden sm:block'
-          }
-        >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-emerald-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-emerald)]">
-              <Hand className="h-3.5 w-3.5" />
-              <span>Silent Finger-Glide Tajweed Coach</span>
-            </div>
-            <h2 className="text-base font-extrabold text-[var(--text-primary)] sm:text-lg">
-              Neeche wale rail par ungli phero — upar Quran saaf padho.
-            </h2>
-            <p className="max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">
-              Slide right-to-left along the{' '}
-              <strong className="text-[var(--text-primary)]">glide rail</strong> under any
-              ayah
-              <span className="hidden md:inline"> (or directly across a line)</span> while
-              your eyes stay unobstructed on the text. Hold Tajweed beats cleanly until
-              the bar turns emerald.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs">
-            <Gauge className="h-4 w-4 text-[var(--accent-emerald)]" />
-            <div>
-              <div className="font-bold text-[var(--text-primary)]">
-                Synced to {activeReciter.shortName}
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)]">
-                {paceLabel}
-                {settings.calibrated ? ' · Calibrated' : ''}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Reciter Picker */}
-        <div className="mt-4 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <Mic className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-              <span>Reciter (aligns audio &amp; glide speed):</span>
-            </span>
+    <main className="mx-auto max-w-4xl space-y-4 px-4 py-4 pb-[max(2.5rem,calc(env(safe-area-inset-bottom)+1.5rem))] sm:pb-28">
+      <section aria-label="Glide studio controls" className="glide-studio-toolbar">
+        <div className="glide-toolbar-left">
+          <div className="qari-select-shell">
+            <Mic className="pointer-events-none hidden h-3.5 w-3.5 shrink-0 text-[var(--accent-emerald)] min-[380px]:block" />
+            <select
+              aria-label="Reciter"
+              title={activeReciter.paceHint}
+              value={activeReciter.id}
+              onChange={(event) => onReciterChange(event.target.value as ReciterId)}
+              className="qari-select"
+            >
+              {RECITERS.map((reciter) => (
+                <option key={reciter.id} value={reciter.id} title={`${reciter.name} — ${reciter.style}`}>
+                  {reciter.shortName}
+                </option>
+              ))}
+            </select>
             {isLoadingReciter ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-emerald)]">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>Syncing timings...</span>
-              </span>
+              <Loader2 className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 animate-spin text-[var(--accent-emerald)]" />
             ) : (
-              <span className="text-[11px] text-[var(--text-muted)]">
-                {activeReciter.paceHint}
-              </span>
+              <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-[var(--accent-emerald)]" />
             )}
           </div>
 
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {RECITERS.map((rec) => {
-              const selected = rec.id === activeReciter.id;
-              return (
-                <button
-                  key={rec.id}
-                  type="button"
-                  onClick={() => onReciterChange(rec.id)}
-                  className={`shrink-0 rounded-xl border px-3 py-2 text-left transition ${
-                    selected
-                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <div className="text-xs font-bold">{rec.shortName}</div>
-                  <div className="text-[10px] opacity-80">{rec.style}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Speed Alignment Bar */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs">
-          <span className="font-semibold text-[var(--text-secondary)]">
-            Pace alignment:
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="pace-segmented" role="group" aria-label="Glide pace">
             {PACE_PRESETS.map((preset) => {
               const active = Math.abs(settings.paceMultiplier - preset.val) < 0.04;
               return (
                 <button
-                  key={preset.label}
+                  key={preset.val}
                   type="button"
+                  title={preset.title}
+                  aria-pressed={active}
                   onClick={() => onPaceChange(preset.val, false)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    active
-                      ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
+                  className={active ? 'is-active' : ''}
                 >
                   {preset.label}
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={onToggleSpotlightReveal}
-              aria-pressed={settings.spotlightReveal}
-              title="Dim upcoming unrecited letters to grey during Qari & Pacer playback"
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                settings.spotlightReveal
-                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Spotlight: {settings.spotlightReveal ? 'On' : 'Off'}
-            </button>
-            <button
-              type="button"
-              onClick={toggleRailLength}
-              aria-pressed={railLength === 'compact'}
-              title="Aligned places each cell directly under its word; Compact uses a short mini-map swipe"
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                railLength === 'compact'
-                  ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Rail: {railLength === 'compact' ? 'Compact' : 'Aligned'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setJustCalibrated(false);
-                setCalibrationModalOpen(true);
-              }}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                settings.calibrated
-                  ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                  : 'border-[var(--accent-emerald)]/50 bg-[var(--bg-surface)] text-[var(--accent-emerald)] hover:bg-[var(--accent-emerald-soft)]'
-              }`}
-            >
-              <Gauge className="h-3 w-3" />
-              <span>{settings.calibrated ? 'Recalibrate (10s)' : 'Calibrate Pace (10s)'}</span>
-            </button>
           </div>
         </div>
 
-        {/* Rule Legend */}
-        <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface-muted)] px-2.5 py-1 font-medium text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--tajweed-madd)]" />
-            Madd (Hold 2 / 4–5 / 6 · don&apos;t over-stretch)
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface-muted)] px-2.5 py-1 font-medium text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--tajweed-ghunnah)]" />
-            Ghunnah / Ikhfa / Iqlab (Hold 2 counts)
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface-muted)] px-2.5 py-1 font-medium text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--tajweed-izhar)]" />
-            Izhar Halqi (Crisp · NO hold)
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface-muted)] px-2.5 py-1 font-medium text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--tajweed-qalqalah)]" />
-            Qalqalah (Pop + vibrate bounce)
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface-muted)] px-2.5 py-1 font-medium text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--tajweed-takhfeem)]" />
-            Tafkheem (Fat · heavy full-mouth)
-          </span>
-        </div>
+        <div className="glide-toolbar-right">
+          <details ref={optionsRef}>
+            <summary aria-label="Glide options" className="toolbar-ghost">
+              <Settings2 className="h-3.5 w-3.5" />
+              <span className="hidden min-[380px]:inline">Options</span>
+              <ChevronDown className="hidden h-3 w-3 min-[380px]:inline" />
+            </summary>
+            <div className="glide-options-popover">
+              <div className="glide-option-row">
+                <div>
+                  <div className="font-semibold text-[var(--text-primary)]">Spotlight</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Dim upcoming letters during guidance
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={settings.spotlightReveal}
+                  onClick={onToggleSpotlightReveal}
+                  className={`glide-option-toggle ${settings.spotlightReveal ? 'is-active' : ''}`}
+                >
+                  {settings.spotlightReveal ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="glide-option-row">
+                <div>
+                  <div className="font-semibold text-[var(--text-primary)]">Rail Size</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Short ayahs use a line-matched width
+                  </div>
+                </div>
+                <div className="glide-option-segmented" role="group" aria-label="Rail size">
+                  <button
+                    type="button"
+                    aria-pressed={railLength === 'compact'}
+                    title="Lower-profile glide rail"
+                    onClick={() => setRailLengthPersisted('compact')}
+                    className={railLength === 'compact' ? 'is-active' : ''}
+                  >
+                    Compact
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={railLength === 'full'}
+                    title="Larger touch rail"
+                    onClick={() => setRailLengthPersisted('full')}
+                    className={railLength === 'full' ? 'is-active' : ''}
+                  >
+                    Full
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (optionsRef.current) optionsRef.current.open = false;
+                  setJustCalibrated(false);
+                  setCalibrationModalOpen(true);
+                }}
+                className="glide-option-action"
+              >
+                <Gauge className="h-3.5 w-3.5" />
+                <span>{settings.calibrated ? 'Recalibrate Pace' : 'Calibrate Pace'}</span>
+                <span className="ml-auto text-[10px] text-[var(--text-muted)]">10 sec</span>
+              </button>
+
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                  Tajweed legend
+                </div>
+                <div className="glide-legend">
+                  <span>
+                    <span className="glide-legend-dot bg-[var(--tajweed-madd)]" />
+                    Madd · 2 / 4–5 / 6 counts
+                  </span>
+                  <span>
+                    <span className="glide-legend-dot bg-[var(--tajweed-ghunnah)]" />
+                    Ghunnah / Ikhfa / Iqlab · 2 counts
+                  </span>
+                  <span>
+                    <span className="glide-legend-dot bg-[var(--tajweed-izhar)]" />
+                    Izhar Halqi · crisp, no hold
+                  </span>
+                  <span>
+                    <span className="glide-legend-dot bg-[var(--tajweed-qalqalah)]" />
+                    Qalqalah · bounce
+                  </span>
+                  <span>
+                    <span className="glide-legend-dot bg-[var(--tajweed-takhfeem)]" />
+                    Tafkheem · heavy, full-mouth
+                  </span>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <button
+            type="button"
+            aria-label={isDemoPlaying ? 'Stop demo' : 'Watch demo'}
+            disabled={portionAyahs.length === 0}
+            onClick={() => togglePacer(portionAyahs[0])}
+            className="toolbar-demo"
+          >
+            {isDemoPlaying ? (
+              <Square className="h-3 w-3 fill-current" />
+            ) : (
+              <Play className="h-3 w-3 fill-current" />
+            )}
+            <span className="hidden sm:inline">{isDemoPlaying ? 'Stop demo' : 'Watch demo'}</span>
+          </button>
         </div>
       </section>
 
-      {/* Portion Switcher for multi-portion Surahs */}
       {surah.portions.length > 1 ? (
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {surah.portions.map((portion, idx) => (
-            <button
-              key={portion.rukuNo}
-              type="button"
-              onClick={() => {
-                setActivePortionIdx(idx);
-                onPortionChange?.(idx);
-              }}
-              className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                idx === activePortionIdx
-                  ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-              }`}
-            >
-              Part {portion.rukuNo} ({portion.startAyah}–{portion.endAyah})
-            </button>
-          ))}
-        </div>
+        <section aria-label="Thematic portions" className="space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
+            <span>Thematic Portions ({surah.portions.length})</span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Scroll portions backward"
+                title="Previous portions"
+                disabled={!portionScroll.back}
+                onClick={() => scrollPortionStrip(-1)}
+                className="portion-scroll-btn"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Scroll portions forward"
+                title="Next portions"
+                disabled={!portionScroll.forward}
+                onClick={() => scrollPortionStrip(1)}
+                className="portion-scroll-btn"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="portion-strip-wrap">
+            <div ref={portionStripRef} onScroll={updatePortionScroll} className="portion-strip">
+              {surah.portions.map((portion, idx) => (
+                <button
+                  key={portion.rukuNo}
+                  type="button"
+                  onClick={() => selectPortion(idx)}
+                  className={`portion-pill ${idx === activePortionIdx ? 'is-active' : ''}`}
+                >
+                  Part {portion.rukuNo} ({portion.startAyah}–{portion.endAyah})
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
       ) : null}
 
       {reciterError ? (
@@ -1072,66 +1069,16 @@ export function TajweedGlideView({
 
       {/* Ayah Glide Cards */}
       <section className="space-y-4">
-        {!coachDismissed && portionAyahs[0] ? (
-          <div className="rounded-2xl border border-[var(--accent-emerald)]/35 bg-[var(--accent-emerald-soft)]/55 p-3.5 text-xs shadow-xs sm:p-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 font-bold text-[var(--accent-emerald)]">
-                  <Hand className="h-3.5 w-3.5" />
-                  <span>How to glide naturally</span>
-                </div>
-                <ol className="space-y-1 text-[var(--text-primary)]">
-                  <li>1. Recite aloud as normal.</li>
-                  <li>
-                    {railLength === 'full'
-                      ? '2. Slide your thumb right→left on the bar directly under each word.'
-                      : '2. Make a short swipe right→left on the mini-map bar under the line you\u2019re reading.'}
-                  </li>
-                  <li>
-                    3. Slow down on coloured dots, and the bar turns green when the hold
-                    is right.
-                  </li>
-                </ol>
-              </div>
-              <button
-                type="button"
-                onClick={dismissCoach}
-                aria-label="Dismiss glide tips"
-                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => togglePacer(portionAyahs[0])}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-gold)] px-3 py-1.5 text-[11px] font-bold text-white transition hover:opacity-90"
-              >
-                <Play className="h-3 w-3 fill-current" />
-                <span>Watch demo</span>
-              </button>
-              <button
-                type="button"
-                onClick={dismissCoach}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              >
-                Got it
-              </button>
-            </div>
-          </div>
-        ) : null}
-
         {railLength === 'full' &&
         !compactNudgeDismissed &&
         cleanAyahKeys.length >= 3 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/10 p-3.5 text-xs shadow-xs sm:p-4">
             <div className="min-w-0 space-y-0.5">
               <div className="font-bold text-[var(--text-primary)]">
-                3 ayahs clean! Try the compact rail for shorter swipes?
+                3 ayahs clean! Prefer a lower-profile rail?
               </div>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Each cell shows a mini word label so you can glide in one short stroke.
+                Compact keeps the same line-matched rhythm track with a smaller touch area.
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -1143,14 +1090,14 @@ export function TajweedGlideView({
                 }}
                 className="rounded-xl bg-[var(--accent-emerald)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-emerald-fg)] transition hover:opacity-90"
               >
-                Switch to Compact
+                Use Compact
               </button>
               <button
                 type="button"
                 onClick={dismissCompactNudge}
                 className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                Keep Aligned
+                Keep Full
               </button>
               <button
                 type="button"
@@ -1192,6 +1139,20 @@ export function TajweedGlideView({
             ayahEntries,
             ayahLayout?.counts,
             isCompactViewport ? 6 : 12
+          );
+          const tajweedSpotCount = ayahState?.tajweedTotal ?? 0;
+          const steadyCount = ayahState
+            ? tajweedSpotCount > 0
+              ? ayahState.tajweedClean
+              : ayahState.cleanCount
+            : 0;
+          const steadyTotal = ayahState
+            ? tajweedSpotCount > 0
+              ? tajweedSpotCount
+              : ayahState.totalCount
+            : 0;
+          const isFullySteady = Boolean(
+            ayahState?.visitedCount && steadyTotal > 0 && steadyCount === steadyTotal
           );
 
           const renderTextWord = (entry: WordTimingEntry) => {
@@ -1300,7 +1261,7 @@ export function TajweedGlideView({
                 key={word.i}
                 data-word-key={wordKey}
                 style={holdStyle}
-                className={`relative inline-flex cursor-pointer items-center rounded-xl px-2 py-0.5 transition-[background-color,transform,opacity] ${
+                className={`relative inline-flex cursor-pointer items-center rounded-xl px-1.5 py-0.5 transition-[background-color,transform,opacity] ${
                   isWordUnrecited ? 'zuq-unrecited ' : ''
                 }${isWordUpcomingOnGlide ? 'zuq-upcoming ' : ''}${motionClass} ${stateClass}`}
               >
@@ -1324,34 +1285,19 @@ export function TajweedGlideView({
                     dimUpcomingZones={
                       isSpotlightAyah && !isGlideActive && isGuideActive
                     }
-                    showActiveBg={isGlideActive}
+                    showActiveBg={false}
                     suppressMotion={!allowMotion}
                   />
                 </span>
-                {profile.isTajweedJudged ? (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute bottom-0.5 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full ${
-                      isWordUnrecited ? 'opacity-35' : 'opacity-75'
-                    }`}
-                    style={{
-                      backgroundColor: isWordUnrecited
-                        ? 'var(--text-unrecited)'
-                        : profile.cueColorVar,
-                    }}
-                  />
-                ) : null}
               </span>
             );
           };
 
           const renderRailCell = (
             entry: WordTimingEntry,
-            options?: { isCompact?: boolean; alignedStyle?: CSSProperties }
+            options?: { alignedStyle?: CSSProperties }
           ) => {
             const { word, wordKey, profile, expectedMs } = entry;
-            const isCompactCell = Boolean(options?.isCompact);
-            const isAlignedCell = Boolean(options?.alignedStyle);
             const isGlideActive = activeWordMeta.activeWordKey === wordKey;
             const isGuideActive = guideWordKey === wordKey;
             const isAudioActive =
@@ -1369,16 +1315,13 @@ export function TajweedGlideView({
             const railEmerald =
               !activeWordMeta.isOverheld &&
               (activeWordMeta.wordCompleted ||
-                Boolean(
-                  activeZoneObj?.isTajweedZone && activeWordMeta.zoneReached
-                ));
+                Boolean(activeZoneObj?.isTajweedZone && activeWordMeta.zoneReached));
             const needsQalqalahFlick =
               isGlideActive &&
               !activeWordMeta.isOverheld &&
               !activeWordMeta.qalqalahBounced &&
               (Boolean(activeZoneObj?.requiresBounce) ||
-                (activeWordMeta.activeZoneIndex === null &&
-                  profile.cue === 'qalqalah'));
+                (activeWordMeta.activeZoneIndex === null && profile.cue === 'qalqalah'));
             const thumbDotColorClass = activeWordMeta.isOverheld
               ? 'bg-[var(--accent-rose)]'
               : needsQalqalahFlick || activeZoneObj?.requiresBounce
@@ -1386,25 +1329,6 @@ export function TajweedGlideView({
                 : railEmerald
                   ? 'bg-[var(--accent-emerald)]'
                   : 'bg-[var(--accent-amber)]';
-
-            let bgClass = 'bg-[var(--bg-surface)] border-[var(--border-subtle)]';
-            if (isGlideActive) {
-              bgClass = activeWordMeta.isOverheld
-                ? 'bg-[var(--bg-surface)] border-[var(--accent-rose)] ring-1 ring-[var(--accent-rose)]'
-                : needsQalqalahFlick
-                  ? 'bg-[var(--bg-surface)] border-[var(--tajweed-qalqalah)] ring-2 ring-[var(--tajweed-qalqalah)]'
-                  : railEmerald
-                    ? 'bg-[var(--bg-surface)] border-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]'
-                    : 'bg-[var(--bg-surface)] border-[var(--accent-amber)] ring-1 ring-[var(--accent-amber)]';
-            } else if (isGuideActive || isAudioActive) {
-              bgClass = isAnyGlidingOnAyah
-                ? 'bg-[var(--bg-surface)] border-[var(--accent-gold)] ring-1 ring-dashed ring-[var(--accent-gold)]'
-                : 'bg-[var(--bg-surface)] border-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]';
-            } else if (isMistake) {
-              bgClass = 'bg-[var(--accent-rose-soft)]/55 border-[var(--accent-rose)]';
-            } else if (wordResult?.status === 'clean') {
-              bgClass = 'bg-[var(--bg-surface)] border-[var(--accent-emerald)]/45';
-            }
 
             const showLiveFill = isGlideActive || isGuideActive || isAudioActive;
             const liveFillBgClass = isGlideActive
@@ -1424,24 +1348,39 @@ export function TajweedGlideView({
               !railEmerald
                 ? activeZoneObj
                 : null;
+            const rhythmZones = entry.zones.filter(
+              (zone) => zone.isTajweedZone || zone.rule === 'takhfeem'
+            );
+            const hasRhythmCue = profile.isTajweedJudged || rhythmZones.length > 0;
+            const segmentClasses = [
+              'rail-segment',
+              options?.alignedStyle ? 'is-aligned' : '',
+              hasRhythmCue ? 'has-rhythm' : '',
+              wordResult?.status === 'clean' ? 'is-done' : '',
+              isMistake ? 'is-mistake' : '',
+              showLiveFill ? 'is-active' : '',
+              isGlideActive && activeWordMeta.isOverheld ? 'is-overheld' : '',
+              needsQalqalahFlick ? 'needs-bounce' : '',
+              isGlideActive && railEmerald ? 'is-ready' : '',
+              isGlideActive ? 'zuq-cell-enter' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const segmentStyle = {
+              ...(options?.alignedStyle ?? {
+                flexGrow: Math.max(1, expectedMs),
+                flexBasis: 0,
+              }),
+              '--rail-rule-color': profile.cueColorVar,
+            } as CSSProperties;
 
             return (
               <div
                 key={word.i}
                 data-rail-word-key={wordKey}
-                style={
-                  options?.alignedStyle ?? {
-                    flexGrow: Math.max(1, expectedMs),
-                    flexBasis: 0,
-                  }
-                }
-                className={`${
-                  isAlignedCell ? 'absolute inset-y-1' : 'relative'
-                } flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border px-0.5 transition-colors ${
-                  isGlideActive ? 'zuq-cell-enter ' : ''
-                }${bgClass}`}
+                style={segmentStyle}
+                className={segmentClasses}
               >
-                {/* Progressive Ink-Fill Layer (RTL right -> left) */}
                 {showLiveFill ? (
                   <span
                     ref={(el) => {
@@ -1462,7 +1401,6 @@ export function TajweedGlideView({
                   />
                 ) : null}
 
-                {/* Active Tajweed Zone Rule-Coloured Fill Segment */}
                 {activeSemanticZone ? (
                   <span
                     aria-hidden="true"
@@ -1470,9 +1408,7 @@ export function TajweedGlideView({
                       right: `${activeSemanticZone.startFraction * 100}%`,
                       width: `${Math.max(
                         8,
-                        (activeSemanticZone.endFraction -
-                          activeSemanticZone.startFraction) *
-                          100
+                        (activeSemanticZone.endFraction - activeSemanticZone.startFraction) * 100
                       )}%`,
                       backgroundColor: activeSemanticZone.colorVar,
                     }}
@@ -1480,127 +1416,36 @@ export function TajweedGlideView({
                   />
                 ) : null}
 
-                {/* Top-Edge Tajweed Zone Preview Dots */}
-                {entry.zones.length > 1 ? (
-                  <div className="pointer-events-none absolute inset-x-1 top-1 z-10 flex items-center gap-0.5">
-                    {entry.zones.map((z) => {
-                      const isGuideZoneActive =
-                        isGuideActive && guideZoneIndex === z.zoneIndex;
-                      const isUserZoneActive =
-                        isGlideActive && activeWordMeta.activeZoneIndex === z.zoneIndex;
-                      const isShadowGhostZone =
-                        isAnyGlidingOnAyah && isGuideZoneActive;
-                      const isZoneActive =
-                        isUserZoneActive || (!isGlideActive && isGuideZoneActive);
-                      const isZonePop =
-                        isGlideActive &&
-                        activeWordMeta.activeZoneIndex === z.zoneIndex &&
-                        activeWordMeta.qalqalahBounced &&
-                        z.requiresBounce;
-                      const isZoneQalqalah = isZoneActive && z.rule === 'qalaqah';
-                      const hasSemanticColor =
-                        z.isTajweedZone || z.rule === 'takhfeem';
-                      return (
-                        <span
-                          key={z.zoneKey}
-                          style={{
-                            flexGrow: Math.max(0.25, z.weight),
-                            flexBasis: 0,
-                          }}
-                          className="relative flex items-center justify-center"
-                        >
-                          {hasSemanticColor ? (
-                            <span
-                              style={{ backgroundColor: z.colorVar }}
-                              className={`h-2 w-2 rounded-full transition-[transform,opacity] ${
-                                isZonePop || isZoneQalqalah
-                                  ? 'zuq-qalqalah-vibrate '
-                                  : ''
-                              }${
-                                isZoneActive
-                                  ? 'scale-125 ring-1 ring-white/85'
-                                  : isShadowGhostZone
-                                    ? 'ring-1 ring-[var(--accent-gold)]'
-                                    : 'scale-75 opacity-85'
-                              }`}
-                            />
-                          ) : null}
-                          {isUserZoneActive ? (
-                            <span
-                              aria-hidden="true"
-                              className={`pointer-events-none absolute top-3.5 left-1/2 z-10 h-3 w-3 -translate-x-1/2 rounded-full ${thumbDotColorClass} ring-2 ring-[var(--bg-surface)] shadow-xs`}
-                            />
-                          ) : isShadowGhostZone ? (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute top-3.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[var(--accent-gold)] ring-2 ring-[var(--bg-surface)] shadow-xs"
-                            />
-                          ) : null}
-                        </span>
-                      );
-                    })}
-                  </div>
-                ) : profile.isTajweedJudged ? (
-                  <span
-                    aria-hidden="true"
-                    style={{ backgroundColor: profile.cueColorVar }}
-                    className={`pointer-events-none absolute top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-full transition-[transform,opacity] ${
-                      isGlideActive || isGuideActive || isAudioActive
-                        ? 'scale-125 ring-1 ring-white/85'
-                        : 'scale-75 opacity-85'
-                    }`}
-                  />
-                ) : null}
-
-                {/* Mini-map word label (Compact mode) + Count Badge / Neutral Idle Pip */}
-                {isCompactCell ? (
-                  <>
-                    <span
-                      dir="rtl"
-                      aria-hidden="true"
-                      className={`${quranFontClass} pointer-events-none relative z-10 mt-1 max-w-full truncate px-0.5 text-[11px] leading-tight select-none transition-colors ${
-                        isGlideActive || isGuideActive || isAudioActive
-                          ? 'font-semibold text-[var(--text-primary)]'
-                          : isMistake
-                            ? 'text-[var(--accent-rose)]/85'
-                            : 'text-[var(--text-muted)]/70'
-                      }`}
-                    >
-                      {sanitizeArabicDisplay(
-                        isIndopak ? word.ti || word.t : word.t
-                      ).trim()}
-                    </span>
-                    {profile.isTajweedJudged && profile.countBadge ? (
-                      <span
-                        className="relative z-10 truncate font-sans text-[8px] leading-none font-extrabold"
-                        style={{ color: profile.cueColorVar }}
-                      >
-                        {profile.countBadge}
-                      </span>
-                    ) : null}
-                  </>
-                ) : profile.isTajweedJudged && profile.countBadge ? (
-                  <span
-                    className="relative z-10 mt-2 truncate font-sans text-[9px] leading-none font-extrabold"
-                    style={{ color: profile.cueColorVar }}
-                  >
-                    {profile.countBadge}
+                {!showLiveFill && profile.isTajweedJudged && profile.targetCounts === 2 ? (
+                  <span className="rail-beat-dots" aria-label="Hold 2 counts">
+                    <span className="rail-beat-dot" />
+                    <span className="rail-beat-dot" />
                   </span>
-                ) : !isGlideActive && !isGuideActive && !isAudioActive ? (
-                  <span className="relative z-10 h-1 w-2 rounded-full bg-[var(--border-strong)]/40" />
+                ) : !showLiveFill && profile.isTajweedJudged && profile.countBadge ? (
+                  <span className="rail-count seg-count" aria-label={profile.shortHint}>
+                    {profile.countBadge.replace('-', '–')}
+                  </span>
+                ) : !showLiveFill && rhythmZones.length > 0 ? (
+                  <span
+                    className="rail-beat-dot"
+                    style={{ backgroundColor: rhythmZones[0].colorVar }}
+                    aria-hidden="true"
+                  />
                 ) : null}
 
-                {entry.zones.length <= 1 && isGlideActive ? (
+                {isGlideActive ? (
                   <span
                     aria-hidden="true"
-                    className={`pointer-events-none absolute left-1/2 top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ${thumbDotColorClass} ring-2 ring-[var(--bg-surface)] shadow-xs`}
+                    className={`rail-thumb ${thumbDotColorClass}`}
                   />
-                ) : entry.zones.length <= 1 &&
-                  isAnyGlidingOnAyah &&
-                  (isGuideActive || isAudioActive) ? (
+                ) : isGuideActive || isAudioActive ? (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent-gold)] ring-2 ring-[var(--bg-surface)] shadow-xs"
+                    className={`rail-thumb ${
+                      isAnyGlidingOnAyah
+                        ? 'bg-[var(--accent-gold)]'
+                        : 'bg-[var(--accent-emerald)]'
+                    }`}
                   />
                 ) : null}
               </div>
@@ -1611,42 +1456,52 @@ export function TajweedGlideView({
             <article
               key={ayah.n}
               id={`glide-ayah-${surah.id}-${ayah.n}`}
-              className={`rounded-3xl border bg-[var(--bg-surface)] p-4 shadow-xs transition sm:p-6 ${
-                focusAyahNumber === ayah.n
-                  ? 'border-[var(--accent-emerald)]'
-                  : 'border-[var(--border-subtle)]'
+              className={`ayah-card ${
+                focusAyahNumber === ayah.n ||
+                isGuidingThisAyah ||
+                isAnyGlidingOnAyah ||
+                isPlayingThisAyah
+                  ? 'is-reading'
+                  : ''
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-lg bg-[var(--bg-surface-muted)] px-2.5 py-1 text-xs font-bold text-[var(--text-secondary)]">
+              <div className="flex flex-nowrap items-center justify-between gap-2 pb-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span
+                    className={`shrink-0 px-1 text-xs font-bold tabular-nums transition ${
+                      focusAyahNumber === ayah.n || isGuidingThisAyah || isAnyGlidingOnAyah
+                        ? 'text-[var(--accent-emerald)]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  >
                     {surah.id}:{ayah.n}
                   </span>
                   {ayahState && ayahState.visitedCount > 0 ? (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)]">
-                      {ayahState.flaggedWords.length === 0 ? (
+                      {ayahState.flaggedWords.length > 0 ? (
+                        <>
+                          <AlertTriangle className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
+                          <span className="hidden text-[var(--accent-amber)] sm:inline">
+                            {ayahState.flaggedWords.length} Tajweed to polish
+                          </span>
+                          <span className="text-[var(--accent-amber)] sm:hidden">
+                            {ayahState.flaggedWords.length} to polish
+                          </span>
+                        </>
+                      ) : isFullySteady ? (
                         <>
                           <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
                           <span className="text-[var(--accent-emerald)]">
-                            {ayahState.tajweedTotal > 0
-                              ? `${ayahState.tajweedClean}/${ayahState.tajweedTotal} Tajweed steady`
-                              : `${ayahState.visitedCount}/${ayahState.totalCount} steady`}
+                            {steadyCount}/{steadyTotal} {tajweedSpotCount > 0 ? 'Tajweed steady' : 'steady'}
                           </span>
                         </>
                       ) : (
-                        <>
-                          <AlertTriangle className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
-                          <span className="text-[var(--accent-amber)]">
-                            {ayahState.flaggedWords.length} Tajweed to polish
-                          </span>
-                        </>
+                        <span className="text-[var(--text-muted)]">
+                          {steadyCount}/{steadyTotal} {tajweedSpotCount > 0 ? 'Tajweed steady' : 'steady'}
+                        </span>
                       )}
                     </span>
-                  ) : (
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      Glide rail below
-                    </span>
-                  )}
+                  ) : null}
                   {isGuidingThisAyah ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-gold)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--accent-gold)]">
                       {guideMode === 'qari'
@@ -1656,16 +1511,12 @@ export function TajweedGlideView({
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="ayah-actions">
                   <button
                     type="button"
                     onClick={() => togglePacer(ayah)}
                     title="Visual Shadow Pacer at the reciter's Tajweed rhythm"
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
-                      isPacingThisAyah
-                        ? 'bg-[var(--accent-gold)] text-white'
-                        : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className={`ayah-action-btn ${isPacingThisAyah ? 'is-active' : ''}`}
                   >
                     {isPacingThisAyah ? (
                       <Square className="h-3 w-3 fill-current" />
@@ -1682,11 +1533,7 @@ export function TajweedGlideView({
                         ? onStopAudio()
                         : onPlayAyah(surah.audioUrl, surah.id, ayah)
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
-                      isPlayingThisAyah
-                        ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                        : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className={`ayah-action-btn ${isPlayingThisAyah ? 'is-active' : ''}`}
                   >
                     {isPlayingThisAyah && isLoadingAudio ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1703,7 +1550,7 @@ export function TajweedGlideView({
                       type="button"
                       onClick={() => clearAyahPractice(ayah.n)}
                       aria-label="Reset ayah practice"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="ayah-action-btn ayah-action-icon"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
@@ -1711,9 +1558,15 @@ export function TajweedGlideView({
                 </div>
               </div>
 
+              {ayah.n === surah.ayahs[0]?.n ? (
+                <p className="mb-2 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                  <Hand className="h-3 w-3" />
+                  Glide right → left on the rail as you recite.
+                </p>
+              ) : null}
+
               {/* Interleaved Arabic Lines + Dedicated 1D RTL Glide Rails */}
-              <div className="mt-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-4 sm:px-5">
-                <div className="relative space-y-2.5">
+              <div className="relative mt-2 space-y-3">
                   {/* Hidden flat measuring copy (keeps line-wrap measurement stable without duplicate hit targets) */}
                   <div
                     ref={(el) => {
@@ -1725,13 +1578,13 @@ export function TajweedGlideView({
                     }}
                     dir="rtl"
                     aria-hidden="true"
-                    className={`glide-text-surface ${quranFontClass} ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]} invisible pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-center gap-x-2 gap-y-3`}
+                    className={`glide-text-surface ${quranFontClass} ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]} invisible pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-baseline gap-x-2 gap-y-2 py-2`}
                   >
                     {ayahEntries.map((entry) => (
                       <span
                         key={`measure-${entry.word.i}`}
                         data-measure-word={entry.wordKey}
-                        className="relative inline-flex items-center rounded-xl px-2 py-0.5"
+                        className="relative inline-flex items-center rounded-xl px-1.5 py-0.5"
                       >
                         <span
                           className={`whitespace-pre ${
@@ -1743,18 +1596,17 @@ export function TajweedGlideView({
                           <ArabicWord
                             word={entry.word}
                             script={settings.script}
-                            showTajweedColors={false}
+                            showTajweedColors={settings.showTajweedColors}
+                            zones={entry.zones}
                           />
                         </span>
                       </span>
                     ))}
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold">
-                      {ayah.n}
-                    </span>
+                    <AyahRosette number={ayah.n} />
                   </div>
 
                   {rows.map((rowEntries, rowIdx) => (
-                    <div key={`line-pair-${ayah.n}-${rowIdx}`} className="space-y-2">
+                    <div key={`line-pair-${ayah.n}-${rowIdx}`} className="glide-line-pair space-y-2">
                       <div
                         dir="rtl"
                         onPointerDown={handleTextPointerDown}
@@ -1765,149 +1617,83 @@ export function TajweedGlideView({
                           settings.showTajweedColors ? 'tajweed-active' : ''
                         } ${
                           isSpotlightAyah ? 'zuq-spotlight-ayah' : ''
-                        } flex flex-wrap items-center gap-x-2 gap-y-3 ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]}`}
+                        } flex flex-wrap items-baseline gap-x-2 gap-y-2 py-2 ${GLIDE_FONT_SIZE_CLASS[settings.fontScale]}`}
                       >
                         {rowEntries.map((entry) => renderTextWord(entry))}
-                        {rowIdx === rows.length - 1 ? (
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold text-[var(--text-secondary)]">
-                            {ayah.n}
-                          </span>
-                        ) : null}
+                        {rowIdx === rows.length - 1 ? <AyahRosette number={ayah.n} /> : null}
                       </div>
 
                       {(() => {
-                        const rowWordMetrics =
-                          railLength === 'full' && ayahLayout
-                            ? rowEntries
-                                .map((e) => ayahLayout.wordsByKey[e.wordKey])
-                                .filter((m): m is WordBoxMetric => Boolean(m))
-                            : [];
+                        const rowWordMetrics = ayahLayout
+                          ? rowEntries
+                              .map((entry) => ayahLayout.wordsByKey[entry.wordKey])
+                              .filter((metric): metric is WordBoxMetric => Boolean(metric))
+                          : [];
                         const canAlignExactly =
-                          railLength === 'full' &&
                           ayahLayout != null &&
                           rowWordMetrics.length === rowEntries.length &&
                           ayahLayout.containerWidth > 0;
-
-                        const baseCap = isCompactViewport ? 260 : 340;
-                        const maxCap = Math.max(baseCap, rowEntries.length * 30);
-                        const perWord = isCompactViewport ? 38 : 44;
-                        const compactWidthPx = Math.min(
-                          maxCap,
-                          Math.max(150, rowEntries.length * perWord)
-                        );
-
+                        const firstWordLeft =
+                          rowWordMetrics.length > 0
+                            ? Math.min(...rowWordMetrics.map((metric) => metric.left))
+                            : 0;
+                        const rowContentLeft = firstWordLeft;
+                        const rowContentWidth = ayahLayout
+                          ? Math.max(1, ayahLayout.containerWidth - rowContentLeft)
+                          : 0;
                         const railAriaLabel =
                           rows.length > 1
                             ? `Tajweed glide rail for ayah ${ayah.n}, row ${rowIdx + 1}`
                             : `Tajweed glide rail for ayah ${ayah.n}`;
+                        const railClass = `glide-surface tactile-rail ${
+                          railLength === 'compact' ? 'is-compact' : ''
+                        }`;
 
-                        return (
-                          <div className="space-y-1">
-                            {rows.length > 1 ? (
-                              <div className="flex justify-end px-1 text-[10px] font-semibold text-[var(--text-muted)]">
-                                <span>
-                                  Line {rowIdx + 1} of {rows.length}
-                                </span>
-                              </div>
-                            ) : null}
-                            {canAlignExactly ? (
-                              (() => {
-                                const rowMinLeft = Math.min(
-                                  ...rowWordMetrics.map((m) => m.left)
-                                );
-                                const rowMaxRight = Math.max(
-                                  ...rowWordMetrics.map((m) => m.left + m.width)
-                                );
-                                const trackLeft = Math.max(0, rowMinLeft - 6);
-                                const trackRight = Math.min(
-                                  ayahLayout.containerWidth,
-                                  rowMaxRight + 6
-                                );
-                                const trackWidth = Math.max(
-                                  40,
-                                  trackRight - trackLeft
-                                );
-                                return (
-                                  <div className="relative h-14 w-full sm:h-12">
-                                    <div
-                                      dir="rtl"
-                                      style={{
-                                        left: `${trackLeft}px`,
-                                        width: `${trackWidth}px`,
-                                      }}
-                                      aria-label={railAriaLabel}
-                                      onPointerDown={handleRailPointerDown}
-                                      onPointerMove={handleRailPointerMove}
-                                      onPointerUp={handleRailPointerEnd}
-                                      onPointerCancel={handleRailPointerEnd}
-                                      className="glide-surface absolute inset-y-0 cursor-ew-resize rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]"
-                                    >
-                                      {rowEntries.map((entry) => {
-                                        const m =
-                                          ayahLayout.wordsByKey[entry.wordKey];
-                                        return renderRailCell(entry, {
-                                          alignedStyle: {
-                                            left: `${Math.max(
-                                              1,
-                                              m.left - trackLeft - 1
-                                            )}px`,
-                                            width: `${Math.max(24, m.width)}px`,
-                                          },
-                                        });
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                              })()
-                            ) : railLength === 'full' ? (
-                              <div
-                                dir="rtl"
-                                aria-label={railAriaLabel}
-                                onPointerDown={handleRailPointerDown}
-                                onPointerMove={handleRailPointerMove}
-                                onPointerUp={handleRailPointerEnd}
-                                onPointerCancel={handleRailPointerEnd}
-                                className="glide-surface flex h-14 w-full cursor-ew-resize items-stretch gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-1.5 sm:h-12"
-                              >
-                                {rowEntries.map((entry) => renderRailCell(entry))}
-                              </div>
-                            ) : (
-                              <div dir="rtl" className="flex justify-start">
-                                <div
-                                  dir="rtl"
-                                  style={{
-                                    width: `min(100%, ${compactWidthPx}px)`,
-                                  }}
-                                  aria-label={railAriaLabel}
-                                  onPointerDown={handleRailPointerDown}
-                                  onPointerMove={handleRailPointerMove}
-                                  onPointerUp={handleRailPointerEnd}
-                                  onPointerCancel={handleRailPointerEnd}
-                                  className="glide-surface flex h-14 cursor-ew-resize items-stretch gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-1.5 sm:h-12"
-                                >
-                                  {rowEntries.map((entry) =>
-                                    renderRailCell(entry, { isCompact: true })
-                                  )}
-                                </div>
-                              </div>
-                            )}
+                        return canAlignExactly ? (
+                          <div
+                            dir="rtl"
+                            aria-label={railAriaLabel}
+                            onPointerDown={handleRailPointerDown}
+                            onPointerMove={handleRailPointerMove}
+                            onPointerUp={handleRailPointerEnd}
+                            onPointerCancel={handleRailPointerEnd}
+                            className={railClass}
+                            style={{ width: `${rowContentWidth}px` }}
+                          >
+                            {rowEntries.map((entry) => {
+                              const metric = ayahLayout.wordsByKey[entry.wordKey];
+                              return renderRailCell(entry, {
+                                alignedStyle: {
+                                  left: `${Math.max(1, metric.left - rowContentLeft)}px`,
+                                  width: `${Math.max(24, metric.width)}px`,
+                                },
+                              });
+                            })}
+                          </div>
+                        ) : (
+                          <div
+                            dir="rtl"
+                            aria-label={railAriaLabel}
+                            onPointerDown={handleRailPointerDown}
+                            onPointerMove={handleRailPointerMove}
+                            onPointerUp={handleRailPointerEnd}
+                            onPointerCancel={handleRailPointerEnd}
+                            className={railClass}
+                          >
+                            {rowEntries.map((entry) => renderRailCell(entry))}
                           </div>
                         );
                       })()}
                     </div>
                   ))}
-                </div>
-                <p className="mt-2.5 text-center text-[10px] text-[var(--text-muted)]">
-                  Slide ← under each line as you recite · Tap a red word to replay
-                </p>
               </div>
 
-              <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-3 border-t border-[var(--border-subtle)] pt-3 text-sm leading-relaxed text-[var(--text-primary)] sm:text-[15px]">
                 {ayah.ro}
               </p>
 
               {/* Review Bar for Flagged Tajweed Words */}
-              {ayahState && ayahState.flaggedWords.length > 0 ? (
+              {!isGliding && ayahState && ayahState.flaggedWords.length > 0 ? (
                 <div className="mt-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-rose)]">
                     Tap a red word to hear {activeReciter.shortName} and see the mistake
@@ -1957,47 +1743,63 @@ export function TajweedGlideView({
                                 isIndopak ? item.word.ti || item.word.t : item.word.t
                               ).trim()}
                             </span>
-                            <span className="text-[11px] text-[var(--text-secondary)]">
+                            <span className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
                               {primaryMissed ? (
                                 primaryMissed.issue === 'qalqalah_bounce' ? (
                                   <>
-                                    Missed Qalqalah ↑ bounce on{' '}
-                                    <span dir="rtl" className={`${quranFontClass} text-sm text-[var(--text-primary)]`}>
+                                    Add a light upward Qalqalah bounce on{' '}
+                                    <span dir="rtl" className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}>
                                       {primaryMissed.text}
                                     </span>
                                   </>
                                 ) : primaryMissed.issue === 'izhar_overheld' ? (
                                   <>
-                                    Izhar Halqi on{' '}
-                                    <span dir="rtl" className={`${quranFontClass} text-sm text-[var(--text-primary)]`}>
+                                    Keep{' '}
+                                    <span dir="rtl" className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}>
                                       {primaryMissed.text}
                                     </span>{' '}
-                                    — NO Ghunnah hold! ({primaryMissed.actualMs}ms)
+                                    crisp — move on without a nasal hold
                                   </>
                                 ) : primaryMissed.issue === 'overheld' ? (
                                   <>
-                                    Over-stretched on{' '}
-                                    <span dir="rtl" className={`${quranFontClass} text-sm text-[var(--text-primary)]`}>
+                                    {getTimingCoachingCue(
+                                      primaryMissed.actualMs,
+                                      primaryMissed.expectedMs,
+                                      primaryMissed.targetCounts,
+                                      'overheld'
+                                    )}{' '}
+                                    on{' '}
+                                    <span dir="rtl" className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}>
                                       {primaryMissed.text}
-                                    </span>{' '}
-                                    ({primaryMissed.actualMs}ms · max{' '}
-                                    {primaryMissed.maxPassMs ?? item.maxPassMs ?? item.expectedMs}ms)
+                                    </span>
                                   </>
                                 ) : (
                                   <>
-                                    Too short · {getRuleInfo(primaryMissed.rule).label} on{' '}
-                                    <span dir="rtl" className={`${quranFontClass} text-sm text-[var(--text-primary)]`}>
+                                    {getTimingCoachingCue(
+                                      primaryMissed.actualMs,
+                                      primaryMissed.expectedMs,
+                                      primaryMissed.targetCounts,
+                                      'rushed'
+                                    )}{' '}
+                                    on{' '}
+                                    <span dir="rtl" className={`arabic-chip-token ${quranFontClass} text-sm text-[var(--text-primary)]`}>
                                       {primaryMissed.text}
                                     </span>{' '}
-                                    ({primaryMissed.actualMs}ms / {primaryMissed.expectedMs}ms)
+                                    · hold {getRuleInfo(primaryMissed.rule).label} longer
                                   </>
                                 )
                               ) : (
                                 <>
-                                  {ruleLabels || 'Tajweed hold'}
+                                  {ruleLabels || 'Tajweed hold'} ·{' '}
+                                  {getTimingCoachingCue(
+                                    item.actualMs,
+                                    item.expectedMs,
+                                    item.targetCounts,
+                                    item.status === 'rushed' ? 'rushed' : 'overheld'
+                                  )}
                                   {item.targetCounts > 0
-                                    ? ` (${item.targetCounts} counts · ${item.actualMs}ms / ${item.expectedMs}ms)`
-                                    : ` (${item.actualMs}ms / ${item.expectedMs}ms)`}
+                                    ? ` · aim for ${item.targetCounts} counts`
+                                    : ''}
                                 </>
                               )}
                             </span>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Zaad — ز</title>
+  <defs>
+    <radialGradient id="emerald" cx="88%" cy="2%" r="92%">
+      <stop offset="0%" stop-color="#144235"/>
+      <stop offset="48%" stop-color="#103329"/>
+      <stop offset="100%" stop-color="#0A241D"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#emerald)"/>
+  <path d="M1 112Q1 1 112 1H400Q511 1 511 112" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5"/>
+  <path d="M251.23 416Q231.78 416 215.39 412.02Q198.99 408.04 181.07 397.43L203.95 365.26Q213.86 370.9 221.68 372.89Q229.5 374.88 240.17 374.88Q255.43 374.88 264.77 364.77Q274.11 354.65 274.11 339.4V172.27H330.93V341.72Q330.93 375.88 309.2 395.94Q287.46 416 251.23 416Z" fill="#F7F4EC"/>
+  <path d="M299.47 89.88L329.47 119.88L299.47 149.88L269.47 119.88Z" fill="#E6C27A"/>
+</svg>

@@ -6,9 +6,16 @@ const PRECACHE_URLS = [
   '/index.html',
   '/manifest.webmanifest',
   '/icons/icon.svg',
+  '/icons/favicon.svg',
+  '/icons/favicon-16.png',
+  '/icons/favicon-32.png',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
   '/fonts/DigitalKhattIndoPak.otf',
   '/fonts/DigitalKhattQuranicV1.otf',
-  '/data/surahs.json?v14',
+  '/data/surahs.json?v15',
 ];
 
 self.addEventListener('install', (event) => {
@@ -90,8 +97,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Built static assets: stale-while-revalidate
-  if (url.pathname.startsWith('/assets/')) {
+  // Built static assets & app icons: stale-while-revalidate
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
     event.respondWith(
       (async () => {
         const shellCache = await caches.open(SHELL_CACHE);

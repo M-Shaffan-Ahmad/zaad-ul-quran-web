@@ -38,7 +38,7 @@ export function InlineGlossaryText({ text, onSelectEntry }: InlineGlossaryTextPr
             type="button"
             onClick={() => onSelectEntry(part.entry!, part.value)}
             title="Tap for simple Roman Urdu meaning"
-            className="inline cursor-pointer rounded px-0.5 font-semibold text-[var(--accent-emerald)] underline decoration-[color-mix(in_srgb,var(--accent-emerald)_45%,transparent)] decoration-dashed underline-offset-4 transition hover:bg-[var(--accent-emerald-soft)]"
+            className="gloss-word"
           >
             {part.value}
           </button>

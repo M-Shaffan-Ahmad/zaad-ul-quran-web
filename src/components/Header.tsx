@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Hand, SlidersHorizontal } from 'lucide-react';
-import type { SurahMeta } from '../types/quran';
+import { ArrowLeft, BookOpen, Hand, Info, SlidersHorizontal } from 'lucide-react';
+import type { QuranScript, SurahMeta } from '../types/quran';
 
 export type ActiveTab = 'read' | 'tajweed';
 
 interface HeaderProps {
   currentSurah: SurahMeta | null;
   activeTab: ActiveTab;
+  script: QuranScript;
+  onScriptChange: (script: QuranScript) => void;
   onBackHome: () => void;
   onTabChange: (tab: ActiveTab) => void;
   onOpenSettings: () => void;
+  onOpenSurahInfo?: () => void;
   onBrowseSurahs: () => void;
   onPreviewGlide: () => void;
   onOpenWordBank: () => void;
@@ -20,9 +23,12 @@ interface HeaderProps {
 export function Header({
   currentSurah,
   activeTab,
+  script,
+  onScriptChange,
   onBackHome,
   onTabChange,
   onOpenSettings,
+  onOpenSurahInfo,
   onBrowseSurahs,
   onPreviewGlide,
   onOpenWordBank,
@@ -118,17 +124,65 @@ export function Header({
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <span className="truncate text-sm font-bold text-[var(--text-primary)]">
                   {currentSurah.id}. {currentSurah.nameSimple}
                 </span>
+                {onOpenSurahInfo ? (
+                  <button
+                    type="button"
+                    onClick={onOpenSurahInfo}
+                    aria-label={`About Surah ${currentSurah.nameSimple}`}
+                    title="Surah info"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--accent-emerald-soft)] hover:text-[var(--accent-emerald)]"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
                 <span className="font-quran hidden text-base text-[var(--accent-emerald)] sm:inline">
                   {currentSurah.nameArabic}
                 </span>
               </div>
-              <p className="truncate text-xs text-[var(--text-secondary)]">
-                {currentSurah.translationName} · {currentSurah.versesCount} Ayahs
-              </p>
+              <div className="flex items-center gap-1.5">
+                <span className="hidden truncate text-[10px] leading-4 text-[var(--text-secondary)] sm:inline">
+                  {currentSurah.translationName} · {currentSurah.versesCount} Ayahs
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="hidden h-3 w-px shrink-0 bg-[var(--border-subtle)] sm:block"
+                />
+                <div
+                  role="group"
+                  aria-label="Quran script"
+                  className="flex shrink-0 items-center gap-0.5 text-[10px] leading-4"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={script === 'indopak'}
+                    onClick={() => onScriptChange('indopak')}
+                    className={`rounded-md px-1 py-0.5 transition ${
+                      script === 'indopak'
+                        ? 'font-semibold text-[var(--accent-emerald)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--accent-emerald-soft)] hover:text-[var(--accent-emerald)]'
+                    }`}
+                  >
+                    IndoPak
+                  </button>
+                  <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
+                  <button
+                    type="button"
+                    aria-pressed={script === 'uthmani'}
+                    onClick={() => onScriptChange('uthmani')}
+                    className={`rounded-md px-1 py-0.5 transition ${
+                      script === 'uthmani'
+                        ? 'font-semibold text-[var(--accent-emerald)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--accent-emerald-soft)] hover:text-[var(--accent-emerald)]'
+                    }`}
+                  >
+                    Uthmani
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         ) : (
@@ -141,9 +195,14 @@ export function Header({
               onBackHome();
             }}
           >
+            <img
+              src="/icons/favicon.svg"
+              alt=""
+              width="40"
+              height="40"
+              className="brand-mark"
+            />
             <span className="brand-en">Zaad ul Quran</span>
-            <span className="brand-divider" aria-hidden="true" />
-            <span className="brand-ar" lang="ar" dir="rtl">زاد القرآن</span>
           </a>
         )}
 

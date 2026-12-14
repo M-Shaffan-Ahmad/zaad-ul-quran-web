@@ -809,7 +809,7 @@ export const ROMAN_GLOSSARY: GlossaryEntry[] = [
     patterns: ['mustaqiim'],
     simpleRo: 'Bilkul seedha, bina kisi tedh ya bhatkao ke.',
     english: 'Straight / Upright',
-    nuance: 'Siraat-e-Mustaqiim woh seedha raasta hai jo bina bhatke Allah tak pahunchaye.',
+    nuance: 'Siraat-e-Mustaqeem woh seedha raasta hai jo bina bhatke Allah tak pahunchaye.',
   },
   {
     id: 'haadii',

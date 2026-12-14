@@ -474,9 +474,13 @@ export function HomeGlidePreview({ script, onOpenFullPractice }: HomeGlidePrevie
       ) : null}
 
       <div className="glide-header">
-        <span className="glide-badge">Silent Glide · Tajweed</span>
+        <span className="glide-badge">
+          Silent Glide<span className="glide-badge-suffix"> | Tajweed</span>
+        </span>
         <div className="glide-header-tools">
-          <span className="glide-ref">Ash-Sharh · 94:5</span>
+          <span className="glide-ref">
+            <span className="glide-ref-name">Ash-Sharh | </span>94:5
+          </span>
           <div className="glide-language-toggle" role="group" aria-label="Preview translation language">
             <button
               type="button"

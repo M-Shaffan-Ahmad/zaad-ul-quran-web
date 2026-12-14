@@ -21,7 +21,7 @@ Start here, then use the guide for the area you are changing:
 - **All 114 Surahs:** 6,236 ayahs, 77,433 word records, and 558 ruku-based reading portions in the checked-in generated corpus.
 - **Two Arabic scripts:** IndoPak and Uthmani Digital Khatt fonts, structured Tajweed-colored spans, and a one-tap script switch.
 - **Translations:** Roman Urdu by default, lazy-loaded Sahih International English and Nastaliq Urdu packs, optional dual translations, and word-by-word meanings.
-- **Thematic reading:** curated Roman Urdu titles and takeaways for 43 Featured Surahs: 1, 18, 36, 55, 56, 67, and 78–114.
+- **Thematic reading:** curated Roman Urdu titles and takeaways for 43 Featured Surahs (1, 18, 36, 55, 56, 67, and 78–114), plus Al-Baqarah's opening three portions.
 - **Word understanding:** tap Arabic words for meanings, Tajweed rules, audio, and a letter-cluster drill; tap difficult Roman Urdu terms for a 132-entry glossary with 180 mapped word forms and a saved Word Bank.
 - **Finger-Glide Tajweed:** an interactive landing-page ayah preview, right-to-left pointer tracking, calibrated reciter-relative pacing, letter-level hold zones, Madd/Ghunnah counts, Qalqalah bounce detection, Izhar no-hold checks, visual pacer, haptics, and mistake review.
 - **Audio:** word, ayah, and continuous portion playback with word/letter highlighting. Eight reciters are configured; Al-Husary (Muallim) timings are bundled and the others are resolved through the Quran Foundation API.
@@ -75,7 +75,7 @@ src/
 public/
   data/                   Generated Surah and translation JSON served at /data/*
   fonts/                  Local Digital Khatt Arabic fonts
-  icons/                  PWA icon
+  icons/                  Dark-emerald Arabic logo, ز favicon, and PWA icons
   manifest.webmanifest    Installable-app metadata
   sw.js                   Production service worker
   _redirects              SPA fallback for compatible static hosts

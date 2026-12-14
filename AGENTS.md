@@ -14,7 +14,7 @@ Guidance for coding agents and contributors working in this repository. Keep thi
 
 Zaad ul Quran is a mobile-first, client-only React 19 + TypeScript + Vite 6 + Tailwind CSS 4 Quran SPA/PWA. Roman Urdu is the default translation and IndoPak is the default script. It has no backend, authentication, database server, environment-variable setup, React Router, or global state library.
 
-The checked-in corpus contains 114 Surahs, 6,236 ayahs, 77,433 words, and 558 portions. Forty-three Surahs have additional curated Featured Portion content.
+The checked-in corpus contains 114 Surahs, 6,236 ayahs, 77,433 words, and 558 portions. Forty-three Featured Surahs and Al-Baqarah's opening three portions have additional curated editorial content.
 
 ## Commands
 
@@ -92,7 +92,7 @@ Do not run `npm run data:build` during routine frontend work. It requires the ex
 
 - `public/data/` is generated but checked in. Ordinary frontend setup uses it directly; do not hand-edit individual generated Surah files for systemic changes.
 - `dist/` and `font-archives/` are ignored/generated/local artifacts. Build from `src/` and `public/`.
-- Quran request version is manually defined as `DATA_VERSION = 'v14'` in `src/App.tsx` and `/data/surahs.json?v14` in `public/sw.js`. Bump both for incompatible corpus changes and address all related caches.
+- Quran request version is manually defined as `DATA_VERSION = 'v15'` in `src/App.tsx` and `/data/surahs.json?v15` in `public/sw.js`. Bump both for incompatible corpus changes and address all related caches.
 - Service workers register only in production. Verify PWA changes using `npm run build && npm run preview`, with HTTPS or localhost and an actual offline reload.
 - Before relying on the Featured Pack offline, address the documented cache-name mismatch: `src/utils/offlineCache.ts` uses `zuq-data-v1`/`zuq-shell-v1`, while `public/sw.js` uses `zuq-data-v2`/`zuq-shell-v2` and removes other cache names on activation.
 
