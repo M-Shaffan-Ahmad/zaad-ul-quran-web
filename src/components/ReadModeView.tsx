@@ -5,8 +5,9 @@ import {
   BookText,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Hand,
-  Info,
   Languages,
   Loader2,
   Share2,
@@ -14,6 +15,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { ArabicWord } from './ArabicWord';
+import { AyahRosette } from './AyahRosette';
 import { InlineGlossaryText } from './InlineGlossaryText';
 import { FEATURED_PORTIONS } from '../data/featuredPortions';
 import type { ReciterInfo } from '../data/reciters';
@@ -23,7 +25,6 @@ import type { AudioFrameSnapshot } from '../hooks/useQuranAudio';
 import type {
   AyahData,
   ProgressState,
-  QuranScript,
   SettingsState,
   SurahData,
   SurahMeta,
@@ -46,7 +47,7 @@ interface ReadModeViewProps {
   activeWordKey: string | null;
   isLoadingAudio: boolean;
   audioError: string | null;
-  onScriptChange: (script: QuranScript) => void;
+  autoAdvance: boolean;
   onRequestEnglish: () => void;
   onMarkPortionComplete: (surahId: number, rukuNo: number, totalPortions: number) => void;
   onRecordReadPosition: (surahId: number, portionIndex: number, ayahNumber: number) => void;
@@ -65,7 +66,6 @@ interface ReadModeViewProps {
   onPortionChange?: (portionIndex: number) => void;
   onShareAyah?: (ayah: AyahData) => void;
   onOpenTafsir?: (ayah: AyahData) => void;
-  onOpenSurahInfo?: () => void;
   bookmarkedAyahs?: Record<string, string>;
   onToggleBookmarkAyah?: (surahId: number, ayahNumber: number) => void;
   nextSurah?: SurahMeta | null;
@@ -74,9 +74,9 @@ interface ReadModeViewProps {
 }
 
 const FONT_SIZE_CLASS: Record<SettingsState['fontScale'], string> = {
-  sm: 'text-[26px] leading-[2.15]',
-  md: 'text-[32px] leading-[2.25]',
-  lg: 'text-[38px] leading-[2.35]',
+  sm: 'reader-arabic-sm',
+  md: 'reader-arabic-md',
+  lg: 'reader-arabic-lg',
 };
 
 export function ReadModeView({
@@ -94,7 +94,7 @@ export function ReadModeView({
   activeWordKey,
   isLoadingAudio,
   audioError,
-  onScriptChange,
+  autoAdvance,
   onRequestEnglish,
   onMarkPortionComplete,
   onRecordReadPosition,
@@ -108,7 +108,6 @@ export function ReadModeView({
   onPortionChange,
   onShareAyah,
   onOpenTafsir,
-  onOpenSurahInfo,
   bookmarkedAyahs,
   onToggleBookmarkAyah,
   nextSurah = null,
@@ -119,8 +118,10 @@ export function ReadModeView({
     Math.min(initialPortionIndex, Math.max(0, surah.portions.length - 1))
   );
   const [expandedAltAyahs, setExpandedAltAyahs] = useState<Record<number, boolean>>({});
-  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [themeContextOpen, setThemeContextOpen] = useState(false);
+  const [portionScroll, setPortionScroll] = useState({ back: false, forward: false });
 
+  const portionStripRef = useRef<HTMLDivElement | null>(null);
   const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
   const suppressScrollSpyUntilRef = useRef<number>(0);
   const hasUserScrolledRef = useRef(false);
@@ -202,6 +203,44 @@ export function ReadModeView({
     }
   };
 
+  const updatePortionScroll = useCallback(() => {
+    const strip = portionStripRef.current;
+    if (!strip) return;
+    const maxScrollLeft = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const next = {
+      back: strip.scrollLeft > 4,
+      forward: strip.scrollLeft < maxScrollLeft - 4,
+    };
+    setPortionScroll((current) =>
+      current.back === next.back && current.forward === next.forward ? current : next
+    );
+  }, []);
+
+  useEffect(() => {
+    const strip = portionStripRef.current;
+    if (!strip) return;
+    const frame = window.requestAnimationFrame(updatePortionScroll);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePortionScroll) : null;
+    observer?.observe(strip);
+    window.addEventListener('resize', updatePortionScroll);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', updatePortionScroll);
+    };
+  }, [activePortionIdx, surah.id, surah.portions.length, updatePortionScroll]);
+
+  const scrollPortionStrip = (direction: -1 | 1) => {
+    const strip = portionStripRef.current;
+    if (!strip) return;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    strip.scrollBy({
+      left: direction * Math.max(180, strip.clientWidth * 0.72),
+      behavior: prefersReduced ? 'auto' : 'smooth',
+    });
+  };
+
   const toggleAltAyah = (ayahNumber: number) => {
     setExpandedAltAyahs((prev) => {
       const nextOpen = !prev[ayahNumber];
@@ -213,6 +252,7 @@ export function ReadModeView({
   };
 
   const currentPortion = surah.portions[activePortionIdx] ?? surah.portions[0];
+  const nextPortion = surah.portions[activePortionIdx + 1] ?? null;
   const portionAyahs = currentPortion
     ? surah.ayahs.filter(
         (a) => a.n >= currentPortion.startAyah && a.n <= currentPortion.endAyah
@@ -361,6 +401,8 @@ export function ReadModeView({
   const featuredInfo = currentPortion
     ? FEATURED_PORTIONS[`${surah.id}:${currentPortion.rukuNo}`]
     : undefined;
+  const isMultiPortion = surah.portions.length > 1;
+  const portionTitle = isMultiPortion ? featuredInfo?.titleRo : undefined;
   const isPortionDone = currentPortion
     ? Boolean(progress.completedPortions[`${surah.id}:${currentPortion.rukuNo}`])
     : false;
@@ -397,58 +439,15 @@ export function ReadModeView({
 
   return (
     <main className="mx-auto max-w-4xl space-y-5 px-4 py-5 pb-[max(5rem,calc(env(safe-area-inset-bottom)+2.5rem))]">
-      {/* Script Switcher + Surah Info */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--text-secondary)]">
-            Script: <strong className="text-[var(--text-primary)]">{isIndopak ? 'IndoPak' : 'Uthmani'}</strong>
-          </span>
-          {onOpenSurahInfo ? (
-            <button
-              type="button"
-              onClick={onOpenSurahInfo}
-              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--text-primary)]"
-            >
-              <Info className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-              <span>Surah Info</span>
-            </button>
-          ) : null}
-        </div>
-        <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-0.5 text-[11px] font-bold">
-          <button
-            type="button"
-            onClick={() => onScriptChange('indopak')}
-            className={`rounded-lg px-2.5 py-1 transition ${
-              isIndopak
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            IndoPak
-          </button>
-          <button
-            type="button"
-            onClick={() => onScriptChange('uthmani')}
-            className={`rounded-lg px-2.5 py-1 transition ${
-              !isIndopak
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            Uthmani
-          </button>
-        </div>
-      </div>
-
-      {/* Bismillah Banner */}
+      {/* Bismillah */}
       {surah.bismillahPre ? (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-center">
-          <p dir="rtl" className={`${quranFontClass} text-2xl text-[var(--text-primary)] sm:text-3xl`}>
+        <div className="bismillah-block">
+          <p dir="rtl" className={`${quranFontClass} bismillah-arabic`}>
             {isIndopak
               ? 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ'
               : 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ'}
           </p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          <p className="bismillah-translation">
             Allah ke naam se jo be had rahm waala, nihaayat mehrbaan hai.
           </p>
         </div>
@@ -459,127 +458,139 @@ export function ReadModeView({
         <section aria-label="Thematic portions" className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
             <span>Thematic Portions ({surah.portions.length})</span>
-            <span>Tap a portion to focus</span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Scroll portions backward"
+                title="Previous portions"
+                disabled={!portionScroll.back}
+                onClick={() => scrollPortionStrip(-1)}
+                className="portion-scroll-btn"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Scroll portions forward"
+                title="Next portions"
+                disabled={!portionScroll.forward}
+                onClick={() => scrollPortionStrip(1)}
+                className="portion-scroll-btn"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {surah.portions.map((portion, idx) => {
-              const done = Boolean(progress.completedPortions[`${surah.id}:${portion.rukuNo}`]);
-              const active = idx === activePortionIdx;
-              return (
-                <button
-                  key={portion.rukuNo}
-                  type="button"
-                  onClick={() => selectPortion(idx)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                    active
-                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {done ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
-                  <span>
-                    Part {portion.rukuNo} ({portion.startAyah}–{portion.endAyah})
-                  </span>
-                </button>
-              );
-            })}
+          <div className="portion-strip-wrap">
+            <div ref={portionStripRef} onScroll={updatePortionScroll} className="portion-strip">
+              {surah.portions.map((portion, idx) => {
+                const done = Boolean(progress.completedPortions[`${surah.id}:${portion.rukuNo}`]);
+                const active = idx === activePortionIdx;
+                const portionInfo = FEATURED_PORTIONS[`${surah.id}:${portion.rukuNo}`];
+                const pillTitle = portionInfo?.titleRo;
+                return (
+                  <button
+                    key={portion.rukuNo}
+                    type="button"
+                    title={
+                      pillTitle
+                        ? `Part ${portion.rukuNo} (Ayahs ${portion.startAyah}–${portion.endAyah}) — ${pillTitle}`
+                        : undefined
+                    }
+                    onClick={() => selectPortion(idx)}
+                    className={`portion-pill ${active ? 'is-active' : ''}`}
+                  >
+                    {done ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : null}
+                    <span>
+                      {pillTitle
+                        ? `Part ${portion.rukuNo} · ${pillTitle}`
+                        : `Part ${portion.rukuNo} (${portion.startAyah}–${portion.endAyah})`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
       ) : null}
 
-      {/* Current Thematic Portion Card */}
+      {/* Current Thematic Portion Intro */}
       {currentPortion ? (
-        <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[var(--accent-gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-gold)]">
-                  Portion {currentPortion.rukuNo} of {surah.portions.length} · Ayahs{' '}
-                  {currentPortion.startAyah}–{currentPortion.endAyah}
-                </span>
-                {isPortionDone ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-emerald-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-emerald)]">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Read
-                  </span>
-                ) : null}
-              </div>
-
-              <h2 className="text-base font-extrabold text-[var(--text-primary)] sm:text-lg">
-                {featuredInfo
-                  ? featuredInfo.titleRo
-                  : `${surah.nameSimple} — Section ${currentPortion.rukuNo}`}
-              </h2>
-              <p className="text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
-                {featuredInfo ? featuredInfo.summaryRo : currentPortion.summaryEn}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  isPlayingCurrentPortion
-                    ? onStopAudio()
-                    : onPlayPortion(surah.audioUrl, surah.id, portionAyahs, 0)
-                }
-                disabled={portionAyahs.length === 0}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition disabled:opacity-50 ${
-                  isPlayingCurrentPortion
-                    ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                    : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--accent-emerald)]'
-                }`}
-              >
-                {isPlayingCurrentPortion && isLoadingAudio ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : isPlayingCurrentPortion ? (
-                  <Square className="h-3 w-3 fill-current" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-                )}
-                <span>{isPlayingCurrentPortion ? 'Stop Portion' : 'Play Portion'}</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={autoAdvance}
-                onClick={() => setAutoAdvance((v) => !v)}
-                title="When enabled, pressing Listen on any ayah continues automatically through the rest of the portion"
-                className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                  autoAdvance
-                    ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <span>Auto-next: {autoAdvance ? 'On' : 'Off'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onJumpToTajweed(activePortionIdx, currentPortion.startAyah)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
-              >
-                <Hand className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-                <span>Practice Tajweed</span>
-              </button>
-            </div>
+        <section className="border-b border-[var(--border-subtle)] px-1 pb-6 pt-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)]">
+              {isMultiPortion
+                ? `Portion ${currentPortion.rukuNo} of ${surah.portions.length} · Ayahs ${currentPortion.startAyah}–${currentPortion.endAyah}`
+                : `Ayahs ${currentPortion.startAyah}–${currentPortion.endAyah}`}
+            </span>
+            {isPortionDone ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-emerald)]/75">
+                <CheckCircle2 className="h-3 w-3" />
+                Read
+              </span>
+            ) : null}
           </div>
 
-          {featuredInfo || currentPortion.summaryUr ? (
-            <details className="mt-3 border-t border-[var(--border-subtle)] pt-2.5 text-xs text-[var(--text-secondary)]">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                <ChevronDown className="h-3.5 w-3.5" />
+          {portionTitle ? (
+            <h2 className="mt-1.5 max-w-3xl text-base font-semibold tracking-[-0.01em] text-[var(--text-primary)] sm:text-lg">
+              {portionTitle}
+            </h2>
+          ) : null}
+          <p
+            className={`${portionTitle ? 'mt-1.5' : 'mt-2'} max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)]`}
+          >
+            {featuredInfo ? featuredInfo.summaryRo : currentPortion.summaryEn}
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+            <button
+              type="button"
+              onClick={() =>
+                isPlayingCurrentPortion
+                  ? onStopAudio()
+                  : onPlayPortion(surah.audioUrl, surah.id, portionAyahs, 0)
+              }
+              disabled={portionAyahs.length === 0}
+              className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[var(--accent-emerald)] px-4 py-2.5 text-xs font-bold text-[var(--accent-emerald-fg)] shadow-[0_8px_22px_rgba(12,41,33,0.14)] transition hover:brightness-105 disabled:opacity-50"
+            >
+              {isPlayingCurrentPortion && isLoadingAudio ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isPlayingCurrentPortion ? (
+                <Square className="h-3 w-3 fill-current" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+              <span>{isPlayingCurrentPortion ? 'Stop Portion' : 'Play Portion'}</span>
+            </button>
+
+            {featuredInfo || currentPortion.summaryUr ? (
+              <button
+                type="button"
+                aria-expanded={themeContextOpen}
+                aria-controls="portion-theme-context"
+                onClick={() => setThemeContextOpen((open) => !open)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-1 py-1.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--accent-emerald)]"
+              >
                 <span>English / Urdu theme context</span>
-              </summary>
-              <div className="mt-2 space-y-2 rounded-xl bg-[var(--bg-surface-muted)] p-3">
-                <p className="leading-relaxed">{currentPortion.summaryEn}</p>
-                {currentPortion.summaryUr ? (
-                  <p dir="rtl" className="font-urdu text-sm leading-loose text-[var(--text-primary)]">
-                    {currentPortion.summaryUr}
-                  </p>
-                ) : null}
-              </div>
-            </details>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${themeContextOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+            ) : null}
+          </div>
+
+          {themeContextOpen && (featuredInfo || currentPortion.summaryUr) ? (
+            <div
+              id="portion-theme-context"
+              className="mt-3 max-w-3xl space-y-2 rounded-2xl bg-[color-mix(in_srgb,var(--bg-surface-muted)_65%,transparent)] px-4 py-3 text-xs text-[var(--text-secondary)]"
+            >
+              <p className="leading-relaxed">{currentPortion.summaryEn}</p>
+              {currentPortion.summaryUr ? (
+                <p dir="rtl" className="font-urdu text-sm leading-loose text-[var(--text-primary)]">
+                  {currentPortion.summaryUr}
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -619,32 +630,19 @@ export function ReadModeView({
                 hasUserScrolledRef.current = true;
                 setSelectedAyahNumber(ayah.n);
               }}
-              className={`rounded-3xl border p-4 transition sm:p-6 ${
-                isHighlightedCard
-                  ? 'border-[var(--accent-emerald)] bg-[color-mix(in_srgb,var(--accent-emerald-soft)_28%,var(--bg-surface))] shadow-sm ring-1 ring-[var(--accent-emerald)]/30'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs'
-              }`}
+              className={`ayah-card ${isHighlightedCard ? 'is-reading' : ''}`}
             >
               {/* Ayah Toolbar */}
               <div className="flex items-center justify-between gap-2 pb-3">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                      isSelectedAyah
-                        ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                        : 'bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {surah.id}:{ayah.n}
-                  </span>
-                  {isSelectedAyah ? (
-                    <span className="text-[11px] font-semibold text-[var(--accent-emerald)]">
-                      Reading
-                    </span>
-                  ) : null}
-                </div>
+                <span
+                  className={`shrink-0 px-1 text-xs font-bold tabular-nums transition ${
+                    isSelectedAyah ? 'text-[var(--accent-emerald)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {surah.id}:{ayah.n}
+                </span>
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <div className="ayah-actions">
                   {onOpenTafsir ? (
                     <button
                       type="button"
@@ -653,10 +651,10 @@ export function ReadModeView({
                         onOpenTafsir(ayah);
                       }}
                       title="Read Tafsir Ibn Kathir for this ayah"
-                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--text-primary)]"
+                      className="ayah-action-btn"
                     >
-                      <BookText className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-                      <span>Tafsir</span>
+                      <BookText className="h-3.5 w-3.5" />
+                      <span className="ayah-action-tafsir-label">Tafsir</span>
                     </button>
                   ) : null}
 
@@ -667,25 +665,13 @@ export function ReadModeView({
                       aria-expanded={isAltExpanded}
                       title={
                         settings.primaryTranslation === 'roman'
-                          ? 'View Sahih International English for this ayah'
+                          ? 'View Saheeh International English for this ayah'
                           : 'View Roman Urdu for this ayah'
                       }
-                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
-                        isAltExpanded
-                          ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                      }`}
+                      className={`ayah-action-btn ${isAltExpanded ? 'is-active' : ''}`}
                     >
                       <Languages className="h-3.5 w-3.5" />
-                      <span>
-                        {settings.primaryTranslation === 'roman'
-                          ? isAltExpanded
-                            ? 'Hide EN'
-                            : 'EN'
-                          : isAltExpanded
-                            ? 'Hide Roman'
-                            : 'Roman'}
-                      </span>
+                      <span>{settings.primaryTranslation === 'roman' ? 'EN' : 'Roman'}</span>
                     </button>
                   ) : null}
 
@@ -698,11 +684,7 @@ export function ReadModeView({
                           ? onPlayPortion(surah.audioUrl, surah.id, portionAyahs, ayahIdx)
                           : onPlayAyah(surah.audioUrl, surah.id, ayah)
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
-                      isPlayingThisAyah
-                        ? 'bg-[var(--accent-emerald)] text-[var(--accent-emerald-fg)]'
-                        : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className={`ayah-action-btn ${isPlayingThisAyah ? 'is-active' : ''}`}
                   >
                     {isPlayingThisAyah && isLoadingAudio ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -718,9 +700,9 @@ export function ReadModeView({
                     type="button"
                     onClick={() => onJumpToTajweed(activePortionIdx, ayah.n)}
                     title="Practice this ayah with Finger-Glide Tajweed"
-                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--text-primary)]"
+                    className="ayah-action-btn"
                   >
-                    <Hand className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+                    <Hand className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">Glide</span>
                   </button>
 
@@ -738,11 +720,7 @@ export function ReadModeView({
                           : `Bookmark ayah ${surah.id}:${ayah.n}`
                       }
                       title={isBookmarked ? 'Bookmarked (synced with Quran ID when signed in)' : 'Bookmark ayah'}
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
-                        isBookmarked
-                          ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]'
-                      }`}
+                      className={`ayah-action-btn ayah-action-icon ${isBookmarked ? 'is-active' : ''}`}
                     >
                       <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
                     </button>
@@ -754,7 +732,7 @@ export function ReadModeView({
                       onClick={() => onShareAyah(ayah)}
                       aria-label={`Share ayah ${surah.id}:${ayah.n} card`}
                       title="Share WhatsApp / Story card"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]"
+                      className="ayah-action-btn ayah-action-icon"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
@@ -781,7 +759,7 @@ export function ReadModeView({
                 return (
                   <div
                     dir="rtl"
-                    className={`${quranFontClass} flex flex-wrap items-baseline gap-x-2 gap-y-2 py-2 ${
+                    className={`${quranFontClass} reader-arabic flex flex-wrap items-baseline gap-x-2 gap-y-2 py-2 ${
                       settings.showTajweedColors ? 'tajweed-active' : ''
                     } ${isSpotlightAyah ? 'zuq-spotlight-ayah' : ''} ${FONT_SIZE_CLASS[settings.fontScale]}`}
                   >
@@ -926,9 +904,7 @@ export function ReadModeView({
                         </button>
                       );
                     })}
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] font-sans text-xs font-bold text-[var(--text-secondary)]">
-                      {ayah.n}
-                    </span>
+                    <AyahRosette number={ayah.n} />
                   </div>
                 );
               })()}
@@ -951,8 +927,8 @@ export function ReadModeView({
                   <div className="mt-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-surface-muted)_65%,transparent)] px-3.5 py-2.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       {settings.primaryTranslation === 'roman'
-                        ? 'Sahih International'
-                        : 'Roman Urdu'}
+                        ? 'Saheeh International'
+                        : 'Roman Urdu · Hafiz Abdus Salam Bhutvi'}
                     </div>
                     {settings.primaryTranslation === 'roman' ? (
                       loadingEn && !enText ? (
@@ -988,8 +964,8 @@ export function ReadModeView({
 
       {/* Portion Navigation Bar (for multi-portion surahs) */}
       {currentPortion && surah.portions.length > 1 ? (
-        <section className="flex flex-col items-stretch justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-center">
-          <div className="inline-flex items-center gap-2 text-xs font-bold sm:text-sm">
+        <section className="mt-7 flex flex-col items-stretch justify-between gap-4 border-t border-[var(--border-subtle)] px-1 pt-5 sm:flex-row sm:items-center">
+          <div className="inline-flex items-center gap-2 text-[13px] font-medium sm:text-sm">
             {isPortionDone ? (
               <span className="inline-flex items-center gap-1.5 text-[var(--accent-emerald)]">
                 <CheckCircle2 className="h-4 w-4" />
@@ -1002,25 +978,31 @@ export function ReadModeView({
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 sm:justify-end">
+          <div className="flex items-center justify-end gap-3">
+            {activePortionIdx > 0 ? (
+              <button
+                type="button"
+                onClick={() => selectPortion(activePortionIdx - 1)}
+                className="rounded-full px-3 py-2 text-[13px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+              >
+                ← Prev Portion
+              </button>
+            ) : null}
             <button
               type="button"
-              disabled={activePortionIdx === 0}
-              onClick={() => selectPortion(activePortionIdx - 1)}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
-            >
-              Prev Portion
-            </button>
-            <button
-              type="button"
-              disabled={activePortionIdx >= surah.portions.length - 1}
+              disabled={!nextPortion}
               onClick={() => {
                 onMarkPortionComplete(surah.id, currentPortion.rukuNo, surah.portions.length);
                 selectPortion(activePortionIdx + 1);
               }}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[var(--accent-emerald)] px-[18px] py-2.5 text-[13px] font-semibold text-[var(--accent-emerald-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_4px_12px_rgba(14,107,80,0.18)] transition hover:-translate-y-px hover:brightness-90 disabled:transform-none disabled:opacity-40"
             >
-              Next Portion
+              <span>
+                {nextPortion
+                  ? `Next: Part ${nextPortion.rukuNo} (${nextPortion.startAyah}–${nextPortion.endAyah})`
+                  : 'Next Portion'}
+              </span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         </section>
@@ -1090,6 +1072,13 @@ export function ReadModeView({
             </p>
           </div>
         ) : null
+      ) : null}
+
+      {settings.primaryTranslation === 'roman' ? (
+        <p className="pt-2 text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
+          Roman Urdu &amp; Urdu translation: Hafiz Abdus Salam Bhutvi · English translation: Saheeh
+          International
+        </p>
       ) : null}
     </main>
   );

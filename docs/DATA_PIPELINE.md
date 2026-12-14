@@ -158,7 +158,7 @@ If a word lacks timestamps but its ayah has a valid duration, the generator inte
 
 ### 5.6 Write compact JSON
 
-JSON uses UTF-8, `ensure_ascii=False`, and compact separators. Surah metadata is shared between the index and full Surah payload. Reviewed Arabic display-name corrections live in `SURAH_NAME_ARABIC_OVERRIDES` (currently Surah 78, `النبأ`, and Surah 82, `الانفطار`) and are applied to both payloads. Reviewed full-ayah Roman corrections live in `AYAH_ROMAN_OVERRIDES`, keyed by `(surah, ayah)`; current entries cover spelling corrections in Ya-Sin 36:3, 12, 14, 16, 19, and 29. Reviewed word-by-word Roman corrections live in `WBW_ROMAN_OVERRIDES`, keyed by `(surah, ayah, word)`; these include the matching Ya-Sin word forms and separate `مَعَ` (`Ke saath`) from `الْعُسْرِ` (`Tangii / mushkil`) in Ash-Sharh 94:5. Featured status is generated for IDs:
+JSON uses UTF-8, `ensure_ascii=False`, and compact separators. Surah metadata is shared between the index and full Surah payload. Reviewed Arabic display-name corrections live in `SURAH_NAME_ARABIC_OVERRIDES` (currently Surah 78, `النبأ`, and Surah 82, `الانفطار`) and are applied to both payloads. Reviewed full-ayah Roman corrections live in `AYAH_ROMAN_OVERRIDES`, keyed by `(surah, ayah)`; current entries expand Al-Baqarah 2:1 to `Alif-Laam-Meem.` and cover spelling corrections in Ya-Sin 36:3, 12, 14, 16, 19, and 29. Reviewed word-by-word Roman corrections live in `WBW_ROMAN_OVERRIDES`, keyed by `(surah, ayah, word)`; these include the matching Ya-Sin word forms and separate `مَعَ` (`Ke saath`) from `الْعُسْرِ` (`Tangii / mushkil`) in Ash-Sharh 94:5. Urdu ruku-summary realignment for Surahs 61–114 runs through `repair_ruku_urdu_summaries` and `RUKU_URDU_OVERRIDES` (keyed by `(surah, rukuNo)`), compensating for the shifted/overwritten entries in `ruku_data.db`. Featured status is generated for IDs:
 
 ```text
 1, 18, 36, 55, 56, 67, and every ID from 78 through 114
@@ -255,14 +255,14 @@ These files are maintained by hand and are not overwritten by the generator:
 
 | File | Content |
 | --- | --- |
-| `src/data/featuredPortions.ts` | Curated `titleRo` and `summaryRo` keyed by `surahId:rukuNo` for the 43 Featured Surahs |
+| `src/data/featuredPortions.ts` | Curated `summaryRo` and optional multi-portion `titleRo` keyed by `surahId:rukuNo` for the 43 Featured Surahs and Al-Baqarah's opening three portions |
 | `src/data/romanGlossary.ts` | 132 glossary entries, 180 normalized match forms, and 180 exact Urdu form mappings |
 | `src/data/tajweedRules.ts` | Rule labels, Arabic names, Roman Urdu explanations, colors, and presets |
 | `src/data/reciters.ts` | Eight reciter configurations and pace/calibration constants |
 
 For a new glossary entry, add its `ROMAN_GLOSSARY` record and every desired `PATTERN_URDU` form. `COMPILED_PATTERNS` sorts longest-first and `GLOSSARY_REGEX` enforces token boundaries, supports straight/curly apostrophes, and performs case-insensitive matching.
 
-For non-featured Surahs, Read mode falls back to generated portion summaries and a generic section title.
+For portions without a curated entry, Read mode falls back to generated portion summaries without a custom section heading. Curated entries can appear outside the Home Featured collection, as with Al-Baqarah's opening three portions.
 
 ## 8. Source Madd repair utility
 
@@ -343,8 +343,8 @@ Then verify Surah index loading, a long and short Surah, first/middle/last porti
 
 Quran request versioning is manual:
 
-- `src/App.tsx:31`: `DATA_VERSION = 'v14'`
-- `public/sw.js:11`: `/data/surahs.json?v14`
+- `src/App.tsx:34`: `DATA_VERSION = 'v15'`
+- `public/sw.js:11`: `/data/surahs.json?v15`
 
 When a corpus change must invalidate previously cached content:
 

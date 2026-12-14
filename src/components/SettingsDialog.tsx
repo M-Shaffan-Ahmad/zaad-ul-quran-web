@@ -54,6 +54,8 @@ interface SettingsDialogProps {
   onToggleUrduScript: () => void;
   onReciterChange: (reciterId: ReciterId) => void;
   onToggleHaptics: () => void;
+  autoAdvance: boolean;
+  onToggleAutoAdvance: () => void;
   featuredSurahIds: number[];
   dataVersion: string;
   onExportBackup: () => void;
@@ -102,6 +104,8 @@ export function SettingsDialog({
   onToggleUrduScript,
   onReciterChange,
   onToggleHaptics,
+  autoAdvance,
+  onToggleAutoAdvance,
   featuredSurahIds,
   dataVersion,
   onExportBackup,
@@ -183,8 +187,8 @@ export function SettingsDialog({
   ];
 
   const translationOptions: { value: PrimaryTranslation; label: string; hint: string }[] = [
-    { value: 'roman', label: 'Roman Urdu', hint: 'Default · easy flow' },
-    { value: 'english', label: 'English', hint: 'Sahih International' },
+    { value: 'roman', label: 'Roman Urdu', hint: 'Hafiz Abdus Salam Bhutvi' },
+    { value: 'english', label: 'English', hint: 'Saheeh International' },
   ];
 
   return (
@@ -326,6 +330,13 @@ export function SettingsDialog({
 
         <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
           <ToggleRow
+            label="Auto-next Ayahs"
+            hint="Continue from Listen through the rest of the current portion"
+            checked={autoAdvance}
+            onToggle={onToggleAutoAdvance}
+          />
+
+          <ToggleRow
             label="Tajweed Rule Colors"
             hint="Highlight Madd, Ghunnah, Ikhfa, Iqlab & Qalqalah"
             checked={settings.showTajweedColors}
@@ -458,7 +469,7 @@ export function SettingsDialog({
           ) : null}
           <ToggleRow
             label="Show Both Translations"
-            hint="Always display Roman Urdu & Sahih International together"
+            hint="Always display Roman Urdu (Hafiz Abdus Salam Bhutvi) & Saheeh International together"
             checked={settings.showBothTranslations}
             onToggle={onToggleBothTranslations}
           />
@@ -470,7 +481,7 @@ export function SettingsDialog({
           />
           <ToggleRow
             label="Show Urdu Script (Nastaliq)"
-            hint="Optional secondary Urdu script below Roman Urdu"
+            hint="Optional secondary Urdu script (Hafiz Abdus Salam Bhutvi) below Roman Urdu"
             checked={settings.showUrduScript}
             onToggle={onToggleUrduScript}
           />

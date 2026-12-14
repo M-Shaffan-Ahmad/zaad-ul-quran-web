@@ -173,7 +173,7 @@ Expected zone time distributes the word's expected time by base letters plus ext
 
 ### Dedicated rails
 
-Each rendered Arabic line has a corresponding right-to-left rail. `TajweedGlideView` measures an invisible layout copy and maps rail cells to actual word positions where possible. A compact mode provides a shorter mini-map.
+Each rendered Arabic line has a corresponding right-to-left tactile rail. `TajweedGlideView` measures an invisible layout copy and maps rail cells to actual word positions where possible; the fallback distributes segments by expected word timing. Rail width matches the measured Arabic words, excluding the ayah rosette so single-word lines do not reserve empty space beneath it, with the card width as the maximum. Full and Compact in Options change only the rail height. Rails show neutral word segments plus colored hold dots or isolated LTR count cues rather than duplicate Arabic labels. Active Arabic words use a soft whole-word highlight; the letter-zone cursor stays in the rail. Arabic words do not have a separate centered rule dash—the colored letters and aligned rail carry those cues, with Madd Asli letters shown in muted emerald.
 
 `useTajweedGlide`:
 
@@ -208,7 +208,7 @@ A Qalqalah zone requires this bounce and must not exceed its maximum dwell. A fl
 
 When enabled and supported, vibration patterns distinguish word ticks, zone entry, hold completion, Madd beats, Qalqalah entry/bounce, overholding, flagged words, and calibration.
 
-`useTajweedGlide` publishes live snapshots through a ref-based subscriber set. `GlideLivePill` and rail fills update high-frequency visuals without rerendering every ayah on each animation frame. React state changes are reserved for meaningful word/zone/result transitions.
+`useTajweedGlide` publishes live snapshots through a ref-based subscriber set. `GlideLivePill` and rail fills update high-frequency visuals without rerendering every ayah on each animation frame. React state changes are reserved for meaningful word/zone/result transitions. Mistake review panels stay hidden during an active pointer glide and reappear after release, keeping the fixed dark-emerald glass HUD clear of review content and visually distinct from adjacent ayah cards.
 
 ## 7. Practice results
 
@@ -224,7 +224,9 @@ Whole-word over-elongation is checked as well. If multiple issues exist, display
 
 `AyahPracticeState` stores the latest result per word, flagged words, visited/clean counts, and Tajweed-specific clean/total counts. Re-practicing a word replaces its previous result. Every finalized word reports the ayah's latest clean/total counts through `onAyahPracticed`; `useProgress` persists that snapshot under `surahId:ayahNumber` and updates the streak.
 
-The Reset button clears the current in-memory ayah practice view. The next practice snapshot updates persisted counts again. Fully clean ayahs are also added to a separate localStorage list used for the compact-rail suggestion.
+The Reset button clears the current in-memory ayah practice view. The next practice snapshot updates persisted counts again. Fully clean ayahs are also added to a separate localStorage list used for the compact-height rail suggestion.
+
+Review chips and drill summaries use plain-language timing cues and approximate count differences rather than raw milliseconds. Isolated Arabic tokens have their own RTL direction and inline padding to keep diacritics clear of adjacent English text.
 
 Flagged-word actions:
 

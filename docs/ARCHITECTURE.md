@@ -36,8 +36,8 @@ There is no application server. `App.tsx` coordinates browser state and callback
 `src/App.tsx` owns the application-level state:
 
 - Parses the initial URL before first render.
-- Fetches `/data/surahs.json?v14` once for the 114-Surah index.
-- Loads the selected `/data/surahs/{id}.json?v14`, with an in-memory Surah cache.
+- Fetches `/data/surahs.json?v15` once for the 114-Surah index.
+- Loads the selected `/data/surahs/{id}.json?v15`, with an in-memory Surah cache.
 - Owns selected Surah, active Read/Tajweed tab, initial portion, focused ayah, online status, and open dialogs.
 - Creates shared settings, progress, translation, audio, and reciter hooks.
 - Converts navigation and sharing actions into route updates or reflection-card payloads.
@@ -78,7 +78,7 @@ App
 | Alternate-reciter Surah timings | `useReciterAudioData` | Module-level reciter/Surah cache |
 | Current glide session and live progress | `useTajweedGlide` refs | Current view/portion; published to subscribers |
 | Full gesture results for the current Surah | `useTajweedGlide` state | Reset on Surah change; summary snapshots also enter progress |
-| Coach dismissal, rail preference, clean-ayah markers | `TajweedGlideView` | Dedicated localStorage keys |
+| Rail height preference, clean-ayah markers | `TajweedGlideView` | Dedicated localStorage keys |
 
 ## 3. Loading and caching Quran data
 
@@ -90,7 +90,7 @@ App
 4. Aborted/stale responses are ignored through a cancellation flag; loading and error states are rendered in `App`.
 5. `useReciterAudioData` may return a copy of that Surah with alternate audio timings. `activeSurahData` is the resolved copy when available, otherwise the bundled Surah.
 
-The current corpus version constant is `v14` in `src/App.tsx:31`. Query versions are cache-busting identifiers, not URL query parameters consumed by application code.
+The current corpus version constant is `v15` in `src/App.tsx:34`. Query versions are cache-busting identifiers, not URL query parameters consumed by application code.
 
 ### Translation packs
 
@@ -161,7 +161,8 @@ A portion is marked complete when:
 
 ### Reading tools
 
-- Script selection chooses `t/s` for Uthmani or `ti/si` for IndoPak.
+- Script selection in the reader header chooses `t/s` for Uthmani or `ti/si` for IndoPak; Surah Info opens beside the Surah title.
+- Auto-next is controlled from Settings and continues ayah playback through the current portion.
 - `ArabicWord` renders plain text, generated Tajweed segments, or computed letter zones depending on context.
 - `useAudioLetterGuide` maps audio frames to word and letter-zone highlights.
 - Inline Roman Urdu glossary matches open `GlossaryDialog`; saved entries appear in Home's Word Bank.
@@ -199,7 +200,6 @@ Pace is clamped to 0.55–1.50. Settings are mirrored to both browser stores, wi
 | Progress | `zuq_progress_v1` | `progress` |
 | Legacy progress fallback | `fehm_progress_v1` | — |
 | Anonymous profile | `zuq_anon_profile_v1` | `anon_profile` |
-| Coach dismissed | `zuq-glide-coach-v1` | — |
 | Rail preference | `zuq-rail-length-v1` | — |
 | Clean-ayah markers | `zuq-glide-clean-ayahs-v1` | — |
 | Compact-rail nudge dismissed | `zuq-compact-rail-nudge-v1` | — |
@@ -224,8 +224,8 @@ Playback rate is the calibrated pace multiplier, clamped to 0.55–1.50, with pi
 
 - Network-first navigation with cached SPA-shell fallback.
 - Cache-first same-origin `/fonts/` and `/data/` requests.
-- Stale-while-revalidate for built `/assets/` files.
-- Precache for the shell, manifest, icon, Digital Khatt fonts, and Surah index.
+- Stale-while-revalidate for built `/assets/` files and `/icons/` branding assets.
+- Precache for the shell, manifest, dark-emerald Arabic app icons and single-ز favicon, Digital Khatt fonts, and Surah index.
 
 `src/utils/offlineCache.ts` additionally precaches fonts and implements Featured Pack download/status/clear controls in Settings. It downloads two fonts, the Surah index, and 43 featured Surah JSON files in batches of four. Translation packs and cross-origin audio are not included in that explicit pack.
 
@@ -286,7 +286,8 @@ Playback rate is the calibrated pace multiplier, clamped to 0.55–1.50, with pi
 | `utils/reflectionCard.ts` | Canvas layout, PNG rendering, native/fallback sharing |
 | `utils/router.ts` | Route types, parse/build, History API, document metadata |
 | `utils/tajweedTiming.ts` | Arabic clusters, rule profiles, zones, timing formulas |
-| `data/featuredPortions.ts` | Curated Featured Surah Roman Urdu themes |
+| `utils/tajweedFeedback.ts` | Plain-language rushed/overheld coaching cues |
+| `data/featuredPortions.ts` | Curated reader Roman Urdu themes |
 | `data/reciters.ts` | Reciter IDs, QDC IDs, pace/calibration metadata |
 | `data/romanGlossary.ts` | Glossary entries, regex, Urdu word-form mappings |
 | `data/tajweedRules.ts` | Rule explanations, colors, presets, CSS-variable mapping |
@@ -295,7 +296,7 @@ Playback rate is the calibrated pace multiplier, clamped to 0.55–1.50, with pi
 ## 12. Extension points
 
 - **New Surah content or translations:** change sources/generator, regenerate and validate JSON, then update request/cache versions. See [DATA_PIPELINE.md](DATA_PIPELINE.md).
-- **New editorial theme:** add a `surahId:rukuNo` entry to `FEATURED_PORTIONS` and ensure the Surah is marked featured by the generator.
+- **New editorial theme:** add a `surahId:rukuNo` entry to `FEATURED_PORTIONS`. Mark the Surah featured in the generator only when it should also join Home Featured and the offline Featured Pack.
 - **New glossary term:** add one `ROMAN_GLOSSARY` entry and matching `PATTERN_URDU` forms; matching and Word Bank behavior then reuse existing UI.
 - **New reciter:** add `ReciterInfo`, verify QDC segment indices align with generated word indices, and test failure fallback and calibration.
 - **New Tajweed rule:** update the complete chain described in [TAJWEED_ENGINE.md](TAJWEED_ENGINE.md#10-adding-or-changing-a-rule).

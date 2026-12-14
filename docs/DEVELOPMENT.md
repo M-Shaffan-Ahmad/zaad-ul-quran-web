@@ -84,7 +84,7 @@ Run the flows affected by your change. For a broad release, run all of them in l
 - Switch Featured, All, Juz Amma, and Completed filters; check the sliding indicator and capped card entrances with reduced motion both off and on.
 - Press `/` outside a form field to focus Surah search.
 - Load the landing-page Ash-Sharh preview and confirm فَإِنَّ initially shows Ghunnah with two right-to-left sequential beat dots and a 1250 ms elongation fill. Confirm the ghost touch moves continuously through each letter zone in RTL order and visits every word once with dwell times of 1250/420/600/1150 ms and per-word glide speeds, shows two-count Madd 'Iwad on يُسْرًا, and settles back on فَإِنَّ. The rail thumb and selected translation segment must stay synchronized. Toggle RU/EN and confirm the line switches between the Roman Urdu ayah and Saheeh International's `For indeed, with hardship [will be] ease.` without changing the active word; pointer/touch/focus input permanently cancels the walkthrough. Verify reduced motion omits the ghost and shows completed hold cues without animation. Glide with mouse and touch in both Arabic scripts; verify مَعَ shows `Ke saath · With` while الْعُسْرِ shows `Har mushkil · Every hardship`. Open full practice, complete a portion, and confirm the preview remains available and the reading-journey summary appears with pluralized `day/days in a row` copy and an explanation of streak-building activities. When the reading summary is eligible for a backup reminder, confirm the small Back up progress link opens Settings without a separate home banner.
-- At desktop widths, confirm the navbar, hero, reading summary, and Surah library align within the 1180 px container and the hero gradient fades across the full viewport without a vertical seam. Recheck 320/375 px layouts for horizontal overflow.
+- At desktop widths, confirm the navbar, hero, reading summary, and Surah library align within the 1180 px container and the hero gradient fades across the full viewport without a vertical seam. At 393×852 and 375×852, confirm both hero CTAs and the dark preview header stay on one row, the full preview fits above the fold, and Ar-Rahman's metadata stays on one line. Recheck 320/375 px layouts for horizontal overflow.
 - Use the home navbar's Surahs and Silent Glide links to scroll to those sections, then open and close Word Bank from the navbar.
 - Open a Surah, change portion and mode, then use browser Back and Forward.
 - Reload a deep link such as `/surah/67-al-mulk/ayah-5` and `/surah/18-al-kahf/part-2/glide`; confirm the correct portion/ayah/mode.
@@ -97,6 +97,7 @@ Run the flows affected by your change. For a broad release, run all of them in l
 - Confirm the first English/Urdu request loads only the required Surah pack and repeated toggles reuse it.
 - Reach a portion's last ayah and confirm portion/Surah progress and streak behavior.
 - Reload and use Continue to restore the last-read ayah.
+- At 393/375/320 px, confirm all six ayah actions remain on one row, including Bookmark and Share; below 360 px, Tafsir keeps its icon and hides its text label.
 
 ### Words and sharing
 
@@ -116,10 +117,11 @@ Run the flows affected by your change. For a broad release, run all of them in l
 
 - Complete Bismillah calibration in order; also test starting on the wrong word and a sub-900-ms swipe.
 - Try 0.75×, 1×, 1.25×, and recalibration; verify target timing and audio rate change.
-- Glide on aligned and compact rails across one-line and wrapped-line ayahs.
+- Glide on full and compact-height line-matched rails across short, one-line, and wrapped-line ayahs; open Options to check Spotlight, Rail Size, Calibrate Pace, and the Tajweed legend.
 - Test forward RTL movement, backward slips, taps, vertical scrolling, pointer cancellation, and Qalqalah vertical bounce.
-- Verify Madd/Ghunnah holds, Izhar no-hold feedback, rushed/overheld review chips, replay, Drill, and Reset.
+- Verify Madd/Ghunnah holds, Izhar no-hold feedback, rushed/overheld review chips, replay, Drill, and Reset. Confirm review panels stay hidden during a pointer glide, then return with human coaching cues and collision-free Arabic tokens after release. Check that the dark-emerald floating HUD remains legible over adjacent cards and that green steady badges appear only when every relevant spot is clean. Confirm Madd Asli letters are emerald in both scripts and no centered rule dash appears beneath Arabic words.
 - Test Pacer, Qari Guide, Spotlight, motion disabled, haptics disabled, and reduced-motion OS preference.
+- On mobile, complete a Madd Asli hold and confirm `Hold complete · glide ←` fits in the HUD. When the compact `1 to polish` badge appears, Pacer/Qari must stay on the ayah header row and the Arabic/rail must not shift vertically.
 - Repeat representative cases with mouse and a real touch device.
 
 ### Persistence, backup, and reset
@@ -183,7 +185,7 @@ No server-side rendering is present. Dynamic title/Open Graph updates happen in 
 These are observations from the current source, useful when planning or verifying changes:
 
 1. **Featured Pack cache names are inconsistent.** `src/utils/offlineCache.ts` reads/writes `zuq-data-v1` and `zuq-shell-v1`; `public/sw.js` reads `zuq-data-v2` and `zuq-shell-v2`. Activation deletes cache names other than its own two. The Settings download/status path and worker fetch path therefore need alignment and a real offline test before the Featured Pack can be considered reliable.
-2. **Corpus/cache versions are manual.** `DATA_VERSION = 'v14'` in `src/App.tsx`, the worker's `/data/surahs.json?v14`, and cache names must be reviewed together for content upgrades.
+2. **Corpus/cache versions are manual.** `DATA_VERSION = 'v15'` in `src/App.tsx`, the worker's `/data/surahs.json?v15`, and cache names must be reviewed together for content upgrades.
 3. **Audio remains network-dependent.** The service worker handles only same-origin requests. Default MP3s and alternate-reciter API/media are cross-origin and are not part of Featured Pack downloads.
 4. **Some web fonts are remote.** Digital Khatt Quran fonts are local and precached; Plus Jakarta Sans, Amiri, Noto Nastaliq Urdu, and Amiri Quran use Google Fonts with local fallbacks.
 5. **No automated tests or lint are configured.** Typecheck/build do not validate gestures, Arabic shaping, audio alignment, storage migration, or offline behavior.
@@ -197,7 +199,7 @@ These are observations from the current source, useful when planning or verifyin
 
 - Confirm the app is served through Vite/static hosting, not opened as a `file://` URL.
 - Check that `public/data/surahs.json` and `public/data/surahs/{id}.json` exist.
-- Inspect the exact `/data/...?v14` request and HTTP status.
+- Inspect the exact `/data/...?v15` request and HTTP status.
 - In production, inspect service-worker cache contents and try an intentional worker/cache refresh after preserving any needed offline data.
 
 ### Arabic is broken or spans disconnect letters
@@ -209,7 +211,7 @@ These are observations from the current source, useful when planning or verifyin
 
 ### English or Urdu stays empty
 
-- Check the corresponding `/data/trans/{en,ur}/{id}.json?v14` request.
+- Check the corresponding `/data/trans/{en,ur}/{id}.json?v15` request.
 - Confirm the relevant setting/expanded action actually requested the pack.
 - Roman Urdu remains the embedded fallback for Roman-primary mode; pack failures are intentionally non-fatal.
 

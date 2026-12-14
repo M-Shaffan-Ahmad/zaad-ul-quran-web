@@ -144,11 +144,11 @@ export function HomeView({
   return (
     <main className="home-shell">
       <section aria-labelledby="home-hero-title" className="home-hero relative">
-        <div className="mx-auto grid max-w-[1180px] gap-10 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(400px,1fr)] lg:items-center lg:gap-12">
+        <div className="mx-auto grid max-w-[1180px] gap-4 px-4 sm:gap-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(400px,1fr)] lg:items-center lg:gap-12">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="text-[10px] font-bold tracking-[0.12em] text-[var(--accent-emerald)] uppercase opacity-[0.72]">
-                Roman Urdu · English · Silent Tajweed
+                Roman Urdu | English | Silent Tajweed
               </div>
               {isOffline ? (
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-amber)]">
@@ -162,12 +162,12 @@ export function HomeView({
             </h1>
             <p className="mt-5 max-w-lg text-sm leading-7 text-[var(--text-secondary)]">
               Most people skip translations because they’re slow to read or hard to follow.
-              Understand every ayah in clean Roman Urdu or Saheeh International English—with
-              instant explanations for difficult words, short thematic portions, and Silent Glide
-              Tajweed.
+              Understand every ayah in clean Roman Urdu (Hafiz Abdus Salam Bhutvi) or Saheeh
+              International English—with instant explanations for difficult words, short thematic
+              portions, and Silent Glide Tajweed.
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="hero-actions mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
               {lastReadSurah && progress.lastRead ? (
                 <button
                   type="button"
@@ -314,11 +314,8 @@ export function HomeView({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search Surah, meaning, or #..."
                 aria-label="Search Surahs"
-                className="h-11 w-full rounded-xl border border-transparent bg-transparent py-2.5 pr-10 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-sm"
+                className="h-11 w-full rounded-xl border border-transparent bg-transparent py-2.5 pr-3 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-sm"
               />
-              <kbd className="pointer-events-none absolute top-1/2 right-3 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-1 font-sans text-[10px] font-semibold text-[var(--text-muted)]" aria-hidden="true">
-                /
-              </kbd>
             </div>
 
             <span className="surah-toolbar-divider hidden sm:block" aria-hidden="true" />
@@ -414,14 +411,19 @@ export function HomeView({
                               </span>
                             ) : null}
                           </div>
-                          <p className="text-xs text-[var(--text-secondary)]">
+                          <p className="surah-card-meta text-xs text-[var(--text-secondary)]">
                             {surah.translationName !== surah.nameSimple
                               ? `${surah.translationName} · `
                               : ''}
                             {surah.versesCount} ayahs ·{' '}
                             {donePortions > 0 ? `${donePortions}/` : ''}
                             {surah.portionsCount}{' '}
-                            {surah.portionsCount === 1 ? 'portion' : 'portions'}
+                            <span className="surah-card-meta-full">
+                              {surah.portionsCount === 1 ? 'portion' : 'portions'}
+                            </span>
+                            <span className="surah-card-meta-short">
+                              {surah.portionsCount === 1 ? 'part' : 'parts'}
+                            </span>
                           </p>
                         </div>
                       </div>
@@ -452,6 +454,11 @@ export function HomeView({
             </div>
           )}
         </section>
+
+        <footer className="border-t border-[var(--border-subtle)]/70 pt-5 text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
+          Translations: Roman Urdu &amp; Urdu by Hafiz Abdus Salam Bhutvi · English by Saheeh
+          International
+        </footer>
       </div>
     </main>
   );
